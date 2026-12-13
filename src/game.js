@@ -50,22 +50,13 @@ async function load(url, image = new Image()) {
   return image
 }
 
-function punchline(kills, previous) {
-  const lines = kills
-    ? [
-        'But they weren’t looking where they were going.',
-        kills === 1 ? 'They were on their cellphone, too…' : 'Some of them were on their cellphones…',
-        'But hey, that Snake game was pretty sweet!',
-        'In your defense, you were one apple away.',
-        'You had the right of way. Probably.',
-      ]
-    : [
-        'They’ll be relieved to hear about your score.',
-        'Nobody even noticed that last turn. Tragic.',
-        'Good thing everyone else was paying attention.',
-      ]
-  const choices = lines.filter((line) => line !== previous)
-  return choices[Math.floor(Math.random() * choices.length)]
+function punchline(crash, { kills, rearGap }) {
+  if (rearGap <= 0) return 'You got rear-ended. That bastard was probably texting...'
+  if (!crash) return kills ? 'Whatever, it\'s just a stupid game.' : 'Were you even paying attention?'
+  if (kills === 1) return 'Before you got to sue that one wreckless jaywalker.'
+  return kills
+    ? `Before you got to sue those ${kills} wreckless jaywalkers.`
+    : 'You will totally be remembered for your fantastic Snake score.'
 }
 
 const scoresKey = 'text-and-drive.scores'
@@ -131,7 +122,6 @@ async function game() {
   let run = newRun({ debug })
   let mode = 'ready'
   let driverVoice
-  let lastPunchline
   let scores = loadScores()
   let shake = 0,
     caption = '',
@@ -195,15 +185,10 @@ async function game() {
     }
     setTimeout(() => {
       enter('over')
-      $('h2').textContent = crash ? 'You died!!!' : 'You lost at Snake!!'
-      lastPunchline = debug
+      $('h2').textContent = crash ? 'YOU DIED!!!!' : 'GAME OVER!'
+      $('#outcome p').textContent = debug && run.rearGap > 0
         ? `Drove ${formatDistance(meters)} ${distanceUnit}.`
-        : punchline(run.kills, lastPunchline)
-      const tally = run.kills ? `Also, you killed ${run.kills} pedestrian${run.kills === 1 ? '' : 's'}.` : ''
-      const outcome = run.rearGap <= 0
-        ? `You got rear-ended. They were playing Snake too. ${tally}`
-        : `${tally} ${lastPunchline}`
-      $('#outcome p').textContent = outcome.trim()
+        : punchline(crash, run)
     }, 760)
   }
   const events = {
