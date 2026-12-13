@@ -192,19 +192,30 @@ body:is([data-mode='running'], [data-mode='paused'], [data-mode='impact']) #hud 
   display: flex;
 }
 #hud {
-  gap: calc(1.4 * var(--u));
+  gap: 0.6em;
   text-shadow: 0 2px 4px #110915;
   transform: skew(-7deg);
   font-size: calc(1.5 * var(--u));
   color: #ffae5a;
 }
 #hud span {
-  gap: 0.5em;
+  gap: 0.3em;
   align-items: baseline;
 }
 #hud b {
   color: #fff8ea;
   font: calc(2.9 * var(--u))/1.1 anton;
+}
+#speed,
+#count {
+  width: 3ch;
+}
+#distance {
+  width: 6ch;
+}
+#speed,
+#distance {
+  text-align: right;
 }
 #kills svg {
   width: 1.4em;
