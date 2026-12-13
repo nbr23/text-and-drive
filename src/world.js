@@ -1,72 +1,18 @@
 import * as T from 'three'
 import { followerSpeed, maxPedestrians, maxTraffic, mirrorRange, playerHalfLength, vehicleSizes } from './simulation.js'
-import { box, batch, streets } from './street.js'
+import { streets } from './street.js'
+import { pedestrians } from './pedestrians.js'
 import { vehicleFleet } from './vehicles.js'
-
-const rounded = new T.SphereGeometry(0.53, 10, 8)
-const tapered = new T.CylinderGeometry(0.54, 0.405, 1, 9)
-
-function part(parent, x, y, z, w, h, d, color, geometry = rounded) {
-  const mesh = box(parent, x, y, z, w, h, d, color)
-  mesh.geometry = geometry
-  return mesh
-}
-
-function pedestrian(index) {
-  const group = new T.Group()
-  const torso = new T.Group()
-  const shirt = [0xde3b24, 0x349991, 0xedc98c, 0x466688, 0xa53844][index % 5]
-  const skin = [0xe4a077, 0x915441, 0xeab585][index % 3]
-  const pants = index % 2 ? 0x333043 : 0x35435c
-  part(torso, 0, 0.934, 0, 0.388, 0.31, 0.29, pants)
-  part(torso, 0, 1.21, 0, 0.43, 0.5, 0.32, shirt, tapered)
-  part(torso, 0, 1.435, 0, 0.477, 0.18, 0.33, shirt)
-  part(torso, 0, 1.549, 0, 0.161, 0.16, 0.145, skin, tapered)
-  part(torso, 0, 1.698, 0, 0.236, 0.315, 0.267, skin)
-  const hair = index % 3 ? 0x281e1f : 0x5e3727
-  part(torso, 0, 1.78, -0.022, 0.26, 0.194, 0.274, hair)
-  part(torso, 0, 1.704, -0.074, 0.25, 0.228, 0.16, hair)
-  part(torso, 0, 1.68, 0.13, 0.051, 0.069, 0.058, skin)
-  part(torso, 0, 1.623, 0.113, 0.071, 0.012, 0.031, 0x612e24)
-  for (const side of [-1, 1]) {
-    part(torso, 0.113 * side, 1.683, 0, 0.046, 0.08, 0.05, skin)
-    part(torso, 0.054 * side, 1.719, 0.119, 0.045, 0.022, 0.026, 0x2b2021)
-  }
-  if (index % 2) {
-    part(torso, 0, 1.796, -0.01, 0.28, 0.19, 0.32, 0x33262c)
-    part(torso, 0, 1.775, 0.147, 0.28, 0.034, 0.24, 0x33262c)
-  }
-  group.add(batch(torso))
-  const limbs = [-1, 1].map((side) => {
-    const arm = new T.Group()
-    part(arm, 0, -0.103, 0, 0.177, 0.321, 0.209, shirt)
-    part(arm, 0, -0.148, 0, 0.155, 0.207, 0.178, shirt, tapered)
-    part(arm, 0, -0.28, 0, 0.113, 0.188, 0.137, skin)
-    part(arm, 0, -0.436, 0.068, 0.116, 0.29, 0.135, skin, tapered).rotation.x = -0.48
-    part(arm, 0, -0.595, 0.15, 0.106, 0.164, 0.132, skin)
-    arm.position.set(side * 0.222, 1.43, 0)
-    const leg = new T.Group()
-    part(leg, 0, -0.193, 0, 0.185, 0.474, 0.218, pants, tapered)
-    leg.position.set(side * 0.094, 0.88, 0)
-    const knee = new T.Group()
-    part(knee, 0, 0, 0, 0.156, 0.14, 0.168, pants)
-    part(knee, 0, -0.184, 0, 0.158, 0.404, 0.187, pants, tapered)
-    part(knee, 0, -0.39, 0.046, 0.168, 0.15, 0.322, 0x231f29)
-    part(knee, 0, -0.442, 0.046, 0.176, 0.045, 0.34, 0x887364)
-    knee.position.y = -0.414
-    batch(leg).add(batch(knee))
-    group.add(batch(arm), leg)
-    return { side, arm, leg, knee }
-  })
-  return { group, limbs }
-}
 
 function assignModels(models, actors) {
   for (const model of models) {
     if (!actors.includes(model.actor)) model.actor = null
   }
   for (const actor of actors) {
-    if (!models.some((model) => model.actor === actor)) models.find((model) => !model.actor).actor = actor
+    if (models.some((model) => model.actor === actor)) continue
+    const [model] = models.splice(models.findIndex((model) => !model.actor), 1)
+    model.actor = actor
+    models.push(model)
   }
 }
 
@@ -94,13 +40,16 @@ export function world(canvas, walls, mirror) {
   const camera = new T.PerspectiveCamera(62, 1, 0.08, 265)
   const scene = new T.Scene()
   scene.fog = new T.FogExp2(0xf1bb98, 0.009)
+  const sun = new T.DirectionalLight(0xffb36a, 6)
+  sun.position.set(0.22, 0.55, -1)
+  scene.add(sun, new T.HemisphereLight(0xffe8e0, 0xa48ca0, 3.15))
   const fleet = vehicleFleet()
   const drawMirror = rearView(renderer, scene, mirror)
   const follower = fleet.moving('sedan', true)
   const followerReach = playerHalfLength + vehicleSizes[follower.name].length / 2
   const cars = Array.from({ length: maxTraffic }, () => new T.Group())
   const positionStreet = streets(scene, walls, fleet)
-  const people = Array.from({ length: maxPedestrians }, (_, i) => pedestrian(i))
+  const people = pedestrians(maxPedestrians)
   scene.add(follower, ...cars, ...people.map((p) => p.group))
   const shadows = new T.InstancedMesh(
     new T.CircleGeometry(1, 16),
@@ -111,8 +60,8 @@ export function world(canvas, walls, mirror) {
   const shape = new T.Object3D()
   shape.rotation.x = -Math.PI / 2
   scene.add(shadows)
-  function shadow(x, z, w, d) {
-    shape.position.set(x, 0.037, -z)
+  function shadow(x, z, w, d, ground = 0) {
+    shape.position.set(x, 0.037 + ground, -z)
     shape.scale.set(w, d, 1)
     shape.updateMatrix()
     shadows.setMatrixAt(shadows.count++, shape.matrix)
@@ -161,28 +110,12 @@ export function world(canvas, walls, mirror) {
         positionCar(mesh, car.model, car.x, car.z)
       })
       assignModels(people, run.pedestrians)
-      people.forEach(({ group, limbs, actor: person }, i) => {
-        if (!person) {
-          group.visible = false
-          return
-        }
-        const t = person.hit,
-          sign = Math.sign(person.velocity)
-        group.visible = person.z - run.z < 115
-        if (!group.visible) return
-        const x = person.x - sign * t * 2
-        shadow(x, person.z - 0.94, 0.38, 1.29)
-        const phase = (person.x * 5.1 + i) * sign
-        const height = (1 - t) * (0.03 * Math.abs(Math.sin(phase)) + 8 * t) + 0.2 * t
-        group.position.set(x, height, -person.z)
-        group.rotation.set(t * 2.5 * Math.PI, (sign * Math.PI) / 2, 0)
-        for (const { side, arm, leg, knee } of limbs) {
-          const swing = Math.sin(phase) * side
-          arm.rotation.x = (swing * 0.51 - 0.14 + t * 5) * (1 - t)
-          leg.rotation.x = (-swing * 0.49 - 0.1 + t * side * 3) * (1 - t)
-          knee.rotation.x = (Math.max(0, Math.cos(phase) * side) * 0.62 + 0.14) * (1 - t)
-        }
-      })
+      for (const { group, pose, height, width, actor } of people) {
+        group.visible = Boolean(actor && actor.z - run.z < 115)
+        if (!group.visible) continue
+        const ground = pose(actor, run.time)
+        shadow(group.position.x, actor.z - height / 2, width * 0.95, height * 0.72, ground)
+      }
       shadows.instanceMatrix.needsUpdate = true
       drawMirror(run, shake)
       renderer.render(scene, camera)
