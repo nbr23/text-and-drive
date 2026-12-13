@@ -1,0 +1,20 @@
+{
+  "name": "text-and-drive",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "node build.mjs --dev",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@fontsource/anton": "^5.3.1",
+    "@fontsource/barlow-condensed": "^5.3.1",
+    "@fontsource/silkscreen": "^5.3.1",
+    "three": "^0.180.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "sharp": "^0.35.6"
+  }
+}

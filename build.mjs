@@ -1,0 +1,115 @@
+import { build, context } from 'esbuild'
+import { readFile, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import sharp from 'sharp'
+
+const entryPoint = 'src/game.js'
+const stylesheet = 'src/style.css'
+const template = 'src/index.html'
+const options = {
+  entryPoints: [entryPoint],
+  bundle: true,
+  write: false,
+  minify: true,
+  legalComments: 'none',
+  loader: { '.wav': 'binary' },
+  plugins: [
+    {
+      name: 'images',
+      setup(builder) {
+        builder.onLoad({ filter: /\.png$/ }, async ({ path }) => ({
+          contents: await sharp(path).webp({ quality: 92 }).toBuffer(),
+          loader: 'dataurl',
+          watchFiles: [path],
+        }))
+      },
+    },
+  ],
+}
+
+async function renderPage(result, reload = '') {
+  let css = await readFile(stylesheet, 'utf8')
+  let licenses = await readFile('node_modules/three/LICENSE', 'utf8')
+  for (const [font, weight] of [
+    ['anton', 400],
+    ['barlow-condensed', 700],
+    ['silkscreen', 400],
+  ]) {
+    const folder = 'node_modules/@fontsource/' + font
+    const data = await readFile(`${folder}/files/${font}-latin-${weight}-normal.woff2`)
+    css += `@font-face{font-family:${font};src:url(data:font/woff2;base64,${data.toString('base64')})}`
+    licenses += '\n' + (await readFile(folder + '/LICENSE', 'utf8'))
+  }
+  const page = await readFile(template, 'utf8')
+  return page
+    .replace('<style></style>', () => '<style>' + css + '</style>')
+    .replace(
+      '<script></script>',
+      () =>
+        reload +
+        '<script type="text/plain">' +
+        licenses +
+        '</script><script>' +
+        result.outputFiles[0].text +
+        '</script>',
+    )
+}
+
+async function serve() {
+  const reload = (revision) =>
+    `<script>new EventSource('/reload').onmessage = ({ data }) => { if (data !== '${revision}') location.reload() }</script>`
+  let page = 'Waiting for a successful build. ' + reload(0)
+  let revision = 0
+  const clients = new Set()
+  const server = createServer((request, response) => {
+    const pathname = new URL(request.url, 'http://localhost').pathname
+    if (pathname === '/reload') {
+      response.writeHead(200, {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache',
+      })
+      response.write(`data: ${revision}\n\n`)
+      clients.add(response)
+      response.on('close', () => clients.delete(response))
+    } else if (pathname === '/' || pathname === '/index.html') {
+      response.writeHead(revision ? 200 : 503, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-store',
+      })
+      response.end(page)
+    } else {
+      response.writeHead(404).end()
+    }
+  })
+
+  const watcher = await context({
+    ...options,
+    plugins: [
+      ...options.plugins,
+      {
+        name: 'live-reload',
+        setup(builder) {
+          builder.onLoad({ filter: /[\\/]src[\\/]game\.js$/ }, async ({ path }) => ({
+            contents: await readFile(path, 'utf8'),
+            watchFiles: [template, stylesheet],
+          }))
+          builder.onEnd(async (result) => {
+            if (result.errors.length) return
+            const nextRevision = revision + 1
+            page = await renderPage(result, reload(nextRevision))
+            revision = nextRevision
+            for (const client of clients) client.write(`data: ${revision}\n\n`)
+          })
+        },
+      },
+    ],
+  })
+  await watcher.watch()
+  server.listen(8080, '0.0.0.0', () => console.log('Listening on http://localhost:8080'))
+}
+
+if (process.argv.includes('--dev')) {
+  await serve()
+} else {
+  await writeFile('index.html', await renderPage(await build(options)))
+}

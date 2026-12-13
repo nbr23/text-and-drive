@@ -1,0 +1,285 @@
+export const columns = 20
+export const rows = 16
+export const blockLength = 80
+export const crosswalk = 13
+export const obstacles = [6, 25, 43, 64]
+export const poles = [9, 49]
+export const signalInterval = 5
+export const maxTraffic = 12
+export const maxPedestrians = 10
+export const playerHalfLength = 1.85
+const hornGap = 38
+const gearRatios = [470, 278, 200, 125]
+export const lanes = [-5.55, -1.85, 1.85, 5.55]
+export const vehicleSizes = {
+  sedan: { width: 1.84, length: 4.4 },
+  convertible: { width: 1.84, length: 4.4 },
+  pickup: { width: 2, length: 5.2 },
+  crewCab: { width: 2.04, length: 5.6 },
+  boxTruck: { width: 2.45, length: 8 },
+  semi: { width: 2.5, length: 14 },
+  cityBus: { width: 2.5, length: 11.8 },
+  schoolBus: { width: 2.4, length: 10.4 },
+}
+const trafficPlan = [
+  { x: lanes[0], start: 23, velocity: -9 },
+  { x: lanes[2], start: 29, velocity: 8 },
+  { x: lanes[1], start: 34, velocity: -12 },
+  { x: lanes[3], start: 38, velocity: 11 },
+]
+export const directions = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowRight: [1, 0], ArrowLeft: [-1, 0] }
+
+export function randomSource(seed) {
+  return () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    return seed / 4294967296
+  }
+}
+
+export function newSnake() {
+  return {
+    body: [
+      [6, 6],
+      [5, 6],
+      [4, 6],
+      [3, 6],
+      [3, 7],
+      [3, 8],
+      [3, 9],
+      [4, 9],
+      [5, 9],
+      [6, 9],
+      [6, 10],
+      [6, 11],
+    ],
+    food: [14, 6],
+    direction: [1, 0],
+    turns: [],
+    timer: -0.75,
+    score: 0,
+  }
+}
+
+export function turn(snake, direction) {
+  const [x, y] = snake.turns.at(-1) ?? snake.direction
+  if (snake.turns.length < 2 && x * direction[0] + y * direction[1] === 0) snake.turns.push(direction)
+}
+
+export function stepSnake(snake) {
+  snake.direction = snake.turns.shift() ?? snake.direction
+  const [dx, dy] = snake.direction
+  const [x, y] = snake.body[0]
+  const nx = x + dx,
+    ny = y + dy
+  if (nx < 0 || ny < 0 || nx >= columns || ny >= rows) return false
+  const eating = nx === snake.food[0] && ny === snake.food[1]
+  if (!eating) snake.body.pop()
+  if (snake.body.some(([a, b]) => nx === a && ny === b)) return false
+  snake.body.unshift([nx, ny])
+  if (eating) {
+    snake.score++
+    if (snake.body.length === columns * rows) snake.body.length = 12
+    do {
+      snake.food = [Math.floor(Math.random() * columns), Math.floor(Math.random() * rows)]
+    } while (snake.body.some(([a, b]) => a === snake.food[0] && b === snake.food[1]))
+  }
+  return true
+}
+
+export function newRun({ debug = false, random = Math.random } = {}) {
+  const followingDistance = 72 + random() * 24
+  return {
+    x: lanes[2],
+    z: 0,
+    speed: 0,
+    gear: 0,
+    rpm: 0,
+    engineLoad: 0,
+    steer: 0,
+    time: 0,
+    brake: false,
+    health: 100,
+    roadsideContact: null,
+    kills: 0,
+    snake: debug ? null : newSnake(),
+    traffic: [],
+    vehiclePool: [],
+    pedestrians: [],
+    random,
+    nextCrossing: 12 + random() * 2,
+    trafficPlan: trafficPlan.map((lane) => ({ ...lane, next: lane.start + random() * 2 })),
+    followingDistance,
+    rearGap: followingDistance,
+    honked: false,
+  }
+}
+
+function takeDamage(run, events) {
+  run.health = Math.max(0, run.health - 25)
+  run.speed *= 0.85
+  run.steer = 0
+  if (run.health > 0) events.scrape?.()
+  return run.health === 0
+}
+
+function nextVehicle(pool, random) {
+  if (!pool.length) {
+    pool.push('pickup', 'crewCab', 'boxTruck', 'semi', 'cityBus', 'schoolBus')
+    while (pool.length < maxTraffic) pool.push('sedan')
+    if (random() < 0.2) pool[pool.length - 1] = 'convertible'
+  }
+  return pool.splice(Math.floor(random() * pool.length), 1)[0]
+}
+
+function updateTraffic(run, dt, events) {
+  for (const lane of run.trafficPlan) {
+    if (run.time < lane.next) continue
+    lane.next += (lane.velocity < 0 ? 4 : 7) + run.random() * 2
+    const z = run.z + 130 + run.random() * 30
+    if (run.traffic.length >= maxTraffic || run.traffic.some((car) => car.x === lane.x && Math.abs(car.z - z) < 45)) continue
+    run.traffic.push({ x: lane.x, z, velocity: lane.velocity, model: nextVehicle(run.vehiclePool, run.random) })
+  }
+  for (let i = run.traffic.length - 1; i >= 0; i--) {
+    const car = run.traffic[i]
+    const { width, length } = vehicleSizes[car.model ?? 'sedan']
+    const clearance = width / 2 + 0.87
+    const reach = length / 2 + playerHalfLength
+    if (car.velocity < 0 || car.z > run.z - reach) car.z += car.velocity * dt
+    const dx = run.x - car.x
+    const dz = Math.abs(car.z - run.z)
+    if (dz < reach && Math.abs(dx) < clearance) {
+      if (Math.abs(dx) < clearance - 0.54) return true
+      run.x = car.x + Math.sign(dx) * (clearance + 0.01)
+      if (!car.scraping && takeDamage(run, events)) return true
+      car.scraping = true
+    } else if (dz >= reach || Math.abs(dx) > clearance + 0.31) {
+      car.scraping = false
+    }
+    if (car.z < run.z - 22 || car.z > run.z + 265) run.traffic.splice(i, 1)
+  }
+  return false
+}
+
+function updateFollower(run, dt, events) {
+  run.rearGap = Math.min(run.followingDistance, run.rearGap + (run.speed - 12) * dt)
+  if (!run.honked && run.rearGap <= hornGap) {
+    run.honked = true
+    events.horn?.()
+  } else if (run.rearGap > hornGap + 5) {
+    run.honked = false
+  }
+  return run.rearGap <= 0
+}
+
+function spawnCrossing(run) {
+  run.nextCrossing += 2.5 + run.random() * 1.5
+  if (run.pedestrians.length + 2 > maxPedestrians) return
+  let z = Math.ceil((run.z + 65 - crosswalk) / blockLength) * blockLength + crosswalk
+  while (run.pedestrians.some((person) => Math.abs(person.z - z) < 2)) z += blockLength
+  for (const side of [1, -1]) {
+    run.pedestrians.push({
+      x: side * (7.2 + run.random()),
+      z: z - side * 0.7,
+      velocity: -side * (1.3 + run.random() * 0.4),
+      hit: 0,
+    })
+  }
+}
+
+function hitsRoadside(run, events) {
+  const x = Math.abs(run.x)
+  if (x < 7) {
+    run.roadsideContact = null
+    return false
+  }
+  const front = run.z + 1.25
+  const z = front % blockLength
+  const near = (offset) => Math.abs(z - offset) < 1.35
+  const signal = run.x > 0 && Math.floor(front / blockLength) % signalInterval !== 0
+  let obstacle = null
+  let clearance = 1.06
+  if (obstacles.some(near)) {
+    obstacle = 8.35
+    clearance = 1.12
+  } else if (poles.some(near)) obstacle = 9.45
+  else if (near(run.x > 0 ? 12.6 : 16)) obstacle = 10.6
+  else if (signal && near(crosswalk + 3)) obstacle = 8.5
+
+  if (obstacle && Math.abs(x - obstacle) < clearance) {
+    if (Math.abs(x - obstacle) < 0.72) return true
+    const edge = obstacle + Math.sign(x - obstacle) * clearance
+    run.x = Math.sign(run.x) * Math.min(edge, 10.2)
+  } else if (x > 10.2) {
+    obstacle = 'wall'
+    run.x = Math.sign(run.x) * 10.2
+  } else {
+    const stillTouching = run.roadsideContact === 'wall' ? x >= 10 : obstacle === run.roadsideContact
+    if (!stillTouching) run.roadsideContact = null
+    return false
+  }
+  if (run.roadsideContact === obstacle) return false
+  run.roadsideContact = obstacle
+  return takeDamage(run, events)
+}
+
+export function rankScores(scores, current) {
+  return [current, ...scores]
+    .sort((a, b) => b.snake - a.snake || b.meters - a.meters || a.kills - b.kills)
+    .slice(0, 5)
+}
+
+function updateEngine(run, topSpeed, dt) {
+  const revs = run.speed * gearRatios[run.gear]
+  if (run.gear < gearRatios.length - 1 && revs > 4800) run.gear++
+  else if (run.gear > 0 && revs < 2100) run.gear--
+  const target = Math.max(900, run.speed * gearRatios[run.gear])
+  run.rpm += (target - run.rpm) * (1 - Math.exp(-12 * dt))
+  run.engineLoad = run.brake || run.rpm > target + 250 ? 0 : run.speed < topSpeed ? 1 : 0.4
+}
+
+export function update(run, keys, dt, events) {
+  run.time += dt
+  run.brake = keys.has('KeyS') || keys.has('Space')
+  const input = Number(keys.has('KeyD')) - Number(keys.has('KeyA'))
+  run.steer += (input - run.steer) * (1 - Math.exp(-10 * dt))
+  const topSpeed = Math.min(37, 24 + run.z * 0.006)
+  run.speed = Math.max(0, Math.min(topSpeed, run.speed + dt * (run.brake ? -13 : 5.2 - 0.09 * run.speed)))
+  updateEngine(run, topSpeed, dt)
+  const angle = run.steer * Math.min(0.5, 9 / (run.speed || 1))
+  run.x += Math.sin(angle) * run.speed * dt
+  run.z += Math.cos(angle) * run.speed * dt
+  if (run.time < 15) run.x = Math.max(-6.6, Math.min(6.6, run.x))
+  if (updateFollower(run, dt, events) || hitsRoadside(run, events) || updateTraffic(run, dt, events)) {
+    run.health = 0
+    return 'crash'
+  }
+
+  if (run.time >= run.nextCrossing) spawnCrossing(run)
+  for (let i = run.pedestrians.length - 1; i >= 0; i--) {
+    const person = run.pedestrians[i]
+    if (person.z < run.z - 20 && (!person.hit || person.hit > 1)) {
+      run.pedestrians.splice(i, 1)
+      continue
+    }
+    if (person.hit) {
+      person.hit += dt
+      continue
+    }
+    person.x += person.velocity * dt
+    if (Math.abs(person.x) > 9.8 && person.velocity * person.x > 0) person.velocity *= -1
+    if (run.speed > 0.5 && Math.abs(person.x - run.x) < 1.07 && Math.abs(person.z - run.z - 0.85) < 1.47) {
+      person.hit = dt
+      run.kills++
+      events.hit(person)
+    }
+  }
+  if (!run.snake) return
+  run.snake.timer += dt
+  const interval = Math.max(0.18, 0.36 - run.snake.score * 0.012 - run.time * 0.0008)
+  if (run.snake.timer >= interval) {
+    run.snake.timer -= interval
+    const score = run.snake.score
+    if (!stepSnake(run.snake)) return 'snake'
+    events.tick(score !== run.snake.score)
+  }
+}

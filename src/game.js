@@ -1,0 +1,298 @@
+import dashURL from '../assets/dash.png'
+import phoneURL from '../assets/phone.png'
+import skyURL from '../assets/sky.png'
+import wallsURL from '../assets/block.png'
+import oopsie from '../assets/remarks/oopsie.wav'
+import watchOut from '../assets/remarks/watch-out.wav'
+import myBad from '../assets/remarks/my-bad.wav'
+import sorry from '../assets/remarks/sorry.wav'
+import didntSeeYouThere from '../assets/remarks/didnt-see-you-there.wav'
+import bitBusyHere from '../assets/remarks/bit-busy-here.wav'
+import jailwalker from '../assets/remarks/jailwalker.wav'
+import jaywalker from '../assets/remarks/jaywalker.wav'
+import oopsieFemale from '../assets/remarks/female/oopsie.wav'
+import watchOutFemale from '../assets/remarks/female/watch-out.wav'
+import myBadFemale from '../assets/remarks/female/my-bad.wav'
+import sorryFemale from '../assets/remarks/female/sorry.wav'
+import didntSeeYouThereFemale from '../assets/remarks/female/didnt-see-you-there.wav'
+import bitBusyHereFemale from '../assets/remarks/female/bit-busy-here.wav'
+import jailwalkerFemale from '../assets/remarks/female/jailwalker.wav'
+import jaywalkerFemale from '../assets/remarks/female/jaywalker.wav'
+import { newRun, update, turn, directions, rankScores } from './simulation.js'
+import { dashboard, phone, windshield } from './cockpit.js'
+import { audioSystem } from './audio.js'
+import { world } from './world.js'
+
+const $ = (selector) => document.querySelector(selector)
+const driverVoiceCount = 2
+const remarks = [
+  ['Oopsie!', oopsie, oopsieFemale],
+  ['Watch out!', watchOut, watchOutFemale],
+  ['Ah… my bad.', myBad, myBadFemale],
+  ['Oh… uhh… sorry.', sorry, sorryFemale],
+  ['Oh. Didn’t see you there.', didntSeeYouThere, didntSeeYouThereFemale],
+  ['Bit busy here!', bitBusyHere, bitBusyHereFemale],
+  ['Jailwalker!', jailwalker, jailwalkerFemale],
+  ['Hey… jaywalker!', jaywalker, jaywalkerFemale],
+]
+
+async function load(url, image = new Image()) {
+  image.src = url
+  await image.decode()
+  return image
+}
+
+function punchline(kills, score, previous) {
+  const worthIt = 'But did you see that score? Worth it!'
+  if (score >= 5 && previous !== worthIt) return worthIt
+  const lines = kills
+    ? [
+        'But they weren’t looking where they were going.',
+        kills === 1 ? 'They were on their cellphone, too…' : 'Some of them were on their cellphones…',
+        'But hey, that Snake game was pretty sweet!',
+        'In your defense, you were one apple away.',
+        'You had the right of way. Probably.',
+      ]
+    : [
+        'They’ll be relieved to hear about your score.',
+        'Nobody even noticed that last turn. Tragic.',
+        'Good thing everyone else was paying attention.',
+      ]
+  const choices = lines.filter((line) => line !== previous)
+  return choices[Math.floor(Math.random() * choices.length)]
+}
+
+const scoresKey = 'text-and-drive.scores'
+
+function loadScores() {
+  try {
+    const scores = JSON.parse(localStorage.getItem(scoresKey) || '[]')
+    return scores.filter((row) =>
+      [row?.snake, row?.kills, row?.meters].every((n) => Number.isSafeInteger(n) && n >= 0),
+    )
+  } catch {
+    return []
+  }
+}
+
+function showScores(scores, current) {
+  const body = $('#scores tbody')
+  body.replaceChildren()
+  const rows = scores.includes(current) ? scores : [...scores, current]
+  rows.forEach((score, index) => {
+    const row = body.insertRow()
+    const rank = index < scores.length ? String(index + 1).padStart(2, '0') : ''
+    row.insertCell().textContent = rank
+    if (score === current) {
+      row.className = 'current'
+      row.cells[0].append(' You')
+    }
+    row.insertCell().textContent = score.snake
+    row.insertCell().textContent = score.kills
+    row.insertCell().textContent = score.meters
+  })
+}
+
+async function game() {
+  const [dashImage, walls, phoneImage] = await Promise.all([
+    load(dashURL),
+    load(wallsURL),
+    load(phoneURL),
+    load(skyURL, $('#sky')),
+    document.fonts.load('21px barlow-condensed'),
+    document.fonts.load('40px silkscreen'),
+    document.fonts.load('94px anton'),
+  ])
+  const scene = world($('#world'), walls, $('#mirror canvas'))
+  const dash = dashboard($('#dash'), dashImage)
+  const glass = windshield($('#glass'))
+  const drawPhone = phone($('#phone'), phoneImage)
+  const audio = audioSystem(remarks.flatMap(([, ...clips]) => clips))
+  const keys = new Set()
+  const debug = new URLSearchParams(location.search).has('debug')
+  if (debug) {
+    $('#snakeKeys').textContent = 'Debug (Snake off)'
+    $('#scores').hidden = true
+  }
+  let run = newRun({ debug })
+  let mode = 'ready'
+  let driverVoice
+  let lastPunchline
+  let scores = loadScores()
+  let shake = 0,
+    caption = '',
+    remarkUntil = 0,
+    last = 0
+  function enter(next) {
+    mode = document.body.dataset.mode = next
+    keys.clear()
+    $('#remark').textContent = ''
+    $('#start span').textContent = next === 'paused' ? 'Resume' : 'Try again'
+    if (next !== 'running') audio.throttle(null)
+  }
+  function start() {
+    if (mode === 'running' || mode === 'impact') return
+    audio.start()
+    if (mode !== 'paused') {
+      if (mode === 'over') {
+        audio.stopSpeaking()
+        run = newRun({ debug })
+      }
+      driverVoice = Math.floor(Math.random() * driverVoiceCount)
+      shake = remarkUntil = 0
+      glass.clear()
+      drawPhone(run.snake)
+      audio.tone(180, 520, 0.36, 0.12)
+    }
+    enter('running')
+    last = performance.now()
+  }
+  function pause() {
+    if (mode === 'paused') return start()
+    if (mode !== 'running') return
+    enter('paused')
+    $('h2').textContent = 'Paused'
+    $('#outcome p').textContent = debug ? 'Snake is disabled.' : 'The car accelerates automatically. Keep Snake alive.'
+  }
+  function finish(reason) {
+    enter('impact')
+    const crash = reason === 'crash'
+    if (crash) {
+      audio.impact(true)
+      glass.blood(453, 320, 1.3, run.time)
+      glass.crack(730, 345)
+      shake = 0.22
+      $('#flash').animate([{ opacity: 1 }, { opacity: 0 }], 420)
+    } else {
+      audio.tone(790, 80, 0.83, 0.29)
+      for (let i = 0; i < 8; i++) {
+        setTimeout(() => drawPhone(i % 2 ? run.snake : null), i * 65)
+      }
+    }
+    const meters = Math.floor(run.z)
+    if (!debug) {
+      const current = { snake: run.snake.score, kills: run.kills, meters }
+      scores = rankScores(scores, current)
+      try {
+        localStorage.setItem(scoresKey, JSON.stringify(scores))
+      } catch {}
+      showScores(scores, current)
+    }
+    setTimeout(() => {
+      enter('over')
+      $('h2').textContent = crash ? 'You died!!!' : 'You lost at Snake!!'
+      lastPunchline = debug ? `Drove ${meters} m.` : punchline(run.kills, run.snake.score, lastPunchline)
+      const tally = `${run.kills ? 'Also, you' : 'You'} killed ${run.kills} pedestrian${run.kills === 1 ? '' : 's'}.`
+      $('#outcome p').textContent = run.rearGap <= 0
+        ? 'You got rear-ended. They were playing Snake too. ' + tally
+        : `${tally} ${lastPunchline}`
+    }, 760)
+  }
+  const events = {
+    horn() {
+      audio.tone(400, 400, 0.65, 0.14, 'sawtooth')
+      audio.tone(500, 500, 0.65, 0.1, 'sawtooth')
+    },
+    scrape() {
+      shake = 0.065
+      audio.impact(false)
+      audio.tone(270, 65, 0.45, 0.13, 'sawtooth')
+      $('#health').animate([{ transform: 'scale(1.25)' }, { transform: 'scale(1)' }], 350)
+    },
+    hit(person) {
+      const remark = (run.kills - 1) % remarks.length
+      const [line] = remarks[remark]
+      caption = '“' + line + '”'
+      audio.impact(false)
+      remarkUntil = run.time + Math.max(1.5, audio.speak(remark * driverVoiceCount + driverVoice))
+      shake = 0.089
+      glass.blood(800 + (person.x - run.x) * 335, 385, 0.98, run.time)
+    },
+    tick(ate) {
+      drawPhone(run.snake)
+      if (ate) audio.tone(720, 1330, 0.18, 0.17)
+    },
+  }
+  function render() {
+    const bounce = Math.sin(performance.now() * 0.092) * shake
+    if (mode === 'running') glass.wipe(run.time)
+    scene.draw(run, bounce)
+    dash(run, bounce)
+    $('#sky').style.transform = `translateX(${-run.steer * 5}%)`
+    $('#phone').style.transform =
+      `rotate(${8 - run.steer * 3 + bounce * 36}deg) translateY(${Math.sin(run.time * 3) * 0.4 + bounce * 35}%)`
+    $('#speed').textContent = Math.round(run.speed * 3.6)
+    $('#distance').textContent = String(Math.floor(run.z)).padStart(5, '0')
+    $('#count').textContent = run.kills
+    if ($('#integrity').value !== run.health) {
+      $('#integrity').value = run.health
+      $('#percent').textContent = run.health + '%'
+      $('#health').classList.toggle('critical', run.health <= 25)
+    }
+    if (mode === 'running') $('#remark').textContent = run.time < remarkUntil ? caption : ''
+  }
+  function frame(time) {
+    const delta = Math.max(0, Math.min((time - last) / 1000, 0.15))
+    last = time
+    if (mode === 'running') {
+      for (let left = delta; left > 0; left -= 1 / 120) {
+        const reason = update(run, keys, Math.min(left, 1 / 120), events)
+        if (reason) {
+          finish(reason)
+          break
+        }
+      }
+      if (mode === 'running') audio.throttle(run)
+    }
+    if (mode === 'running' || mode === 'impact') {
+      shake *= Math.exp(-delta * 6)
+      render()
+    }
+    requestAnimationFrame(frame)
+  }
+  function mute() {
+    const muted = audio.toggle()
+    const label = muted ? 'Unmute' : 'Mute'
+    $('#sound').classList.toggle('muted', muted)
+    $('#sound').title = label + ' (M)'
+    $('#sound').setAttribute('aria-label', label)
+  }
+  function fullscreen() {
+    if (document.fullscreenElement) document.exitFullscreen()
+    else document.documentElement.requestFullscreen().catch(() => {})
+  }
+  $('#fullscreen').onclick = fullscreen
+  $('#sound').onclick = mute
+  $('#pause').onclick = pause
+  $('#start').onclick = start
+  window.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return
+    if (e.target.matches('button:focus-visible') && ['Space', 'Enter'].includes(e.code)) return
+    if (directions[e.code] || e.code === 'Space') e.preventDefault()
+    if (e.repeat) return
+    if (e.code === 'Escape' || e.code === 'KeyP') return pause()
+    if (e.code === 'KeyM') return mute()
+    if (e.code === 'KeyF') return fullscreen()
+    if (e.code === 'Enter' || (mode !== 'running' && e.code === 'Space')) return start()
+    if (mode !== 'running') return
+    keys.add(e.code)
+    if (run.snake && directions[e.code]) turn(run.snake, directions[e.code])
+  })
+  window.addEventListener('keyup', (e) => keys.delete(e.code))
+  window.addEventListener('blur', () => {
+    if (mode === 'running') pause()
+  })
+  window.addEventListener('resize', () => {
+    scene.resize()
+    render()
+  })
+  drawPhone(run.snake)
+  render()
+  requestAnimationFrame(frame)
+}
+
+game().catch((error) => {
+  console.error(error)
+  $('#error').hidden = false
+  $('#error').textContent = 'Couldn’t start the game. Use a desktop browser with WebGL 2 enabled.'
+})

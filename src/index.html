@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Text &amp; Drive</title>
+    <style></style>
+  </head>
+  <body data-mode="ready">
+    <main>
+      <img id="sky" alt="" />
+      <canvas id="world"></canvas>
+      <canvas id="glass"></canvas>
+      <div id="mirror"><canvas></canvas></div>
+      <canvas id="dash"></canvas>
+      <canvas id="phone"></canvas>
+      <div id="shade"></div>
+      <div id="grain"></div>
+      <div id="flash"></div>
+      <header>
+        <div id="hud">
+          <span><b id="speed">0</b> KM/H</span>
+          <span><b id="distance">00000</b> M</span>
+          <span id="kills"
+            ><svg viewBox="0 0 24 24">
+              <circle cx="14" cy="3" r="2.4" />
+              <path
+                d="m6 12 1-4 5-2 3 1 2 4 4 1-1 2-5-1-1-2-1 4 3 3 1 6h-3l-1-5-3-2-2 4-4 3-2-2 4-4 2-5 1-4-1 .5L8 13z"
+              /></svg
+            ><b id="count">0</b></span
+          >
+          <div id="health">
+            <label for="integrity">Health <output id="percent">100%</output></label>
+            <meter id="integrity" min="0" max="100" value="100"></meter>
+          </div>
+        </div>
+        <nav>
+          <button id="sound" aria-label="Mute" title="Mute (M)">
+            <svg viewBox="0 0 24 24">
+              <path fill="currentColor" stroke="none" d="M2 9H6L12 4V20L6 15H2Z" />
+              <path class="waves" d="M15 8Q19 12 15 16M18 5Q25 12 18 19" />
+              <path class="silent" d="M16 9L22 15M22 9L16 15" />
+            </svg>
+          </button>
+          <button id="fullscreen" aria-label="Fullscreen" title="Fullscreen (F)">
+            <svg viewBox="0 0 24 24"><path d="M3 9V3H9M15 3H21V9M21 15V21H15M9 21H3V15" /></svg>
+          </button>
+          <button id="pause" aria-label="Pause" title="Pause (Esc)">
+            <svg viewBox="0 0 24 24"><path stroke-width="5" d="M8 4V20M16 4V20" /></svg>
+          </button>
+        </nav>
+      </header>
+      <section id="menu">
+        <h1 id="title">TEXT <i>&amp;</i> DRIVE</h1>
+        <div id="outcome">
+          <h2></h2>
+          <p></p>
+          <table id="scores">
+            <caption>High scores</caption>
+            <thead>
+              <tr>
+                <th>Rank</th>
+                <th aria-sort="descending">Snake</th>
+                <th>Peds killed</th>
+                <th>Meters</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div id="actions">
+          <button id="start">
+            <span>Start engine</span
+            ><svg viewBox="0 0 30 24">
+              <path d="M2 2L11 12L2 22M14 2L23 12L14 22" fill="none" stroke="currentColor" stroke-width="5" />
+            </svg>
+          </button>
+          <div id="keys">
+            <span><kbd>A</kbd><kbd>D</kbd> Steer</span>
+            <span><kbd>S</kbd> Brake</span>
+            <span id="snakeKeys"><kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> Snake</span>
+            <span><kbd>Esc</kbd> Pause</span>
+          </div>
+        </div>
+      </section>
+      <output id="remark"></output>
+      <div id="error" hidden></div>
+    </main>
+    <script></script>
+  </body>
+</html>

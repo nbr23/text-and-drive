@@ -1,0 +1,291 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { newSnake, newRun, update, turn, stepSnake, directions, rankScores } from './simulation.js'
+
+function drive(run, seconds, held = [], onStep = () => {}, onTick = () => {}) {
+  const keys = new Set(held)
+  const events = {
+    hit() {},
+    tick(ate) {
+      if (ate) run.snake.food = [0, 0]
+      onTick(run.snake)
+    },
+  }
+  for (let i = 0; i < seconds * 120; i++) {
+    onStep(i, keys)
+    const result = update(run, keys, 1 / 120, events)
+    if (result) return result
+  }
+}
+
+function play(run, seconds, onStep) {
+  return drive(run, seconds, [], onStep, (snake) => {
+    const [x, y] = snake.body[0]
+    if (x === 14 && y === 6 && snake.direction[0] === 1) {
+      snake.food = [14, 12]
+      turn(snake, directions.ArrowDown)
+    } else if (x === 14 && y === 12) {
+      turn(snake, directions.ArrowLeft)
+    } else if (x === 4 && y === 12) {
+      turn(snake, directions.ArrowUp)
+    } else if (x === 4 && y === 4) {
+      turn(snake, directions.ArrowRight)
+    } else if (x === 14 && y === 4) {
+      turn(snake, directions.ArrowDown)
+    }
+  })
+}
+
+test('the opening allows multiple Snake points before anyone crosses', () => {
+  const run = newRun()
+  const start = run.pedestrians.map((person) => person.x)
+  assert.equal(play(run, 12), undefined)
+  assert.equal(run.snake.score, 2)
+  assert.deepEqual(run.pedestrians.map((person) => person.x), start)
+  assert.equal(run.traffic.length, 0)
+  assert.equal(run.kills, 0)
+})
+
+test('Snake can still end a run during the clear stretch', () => {
+  const run = newRun()
+  assert.equal(drive(run, 6), 'snake')
+  assert.equal(run.kills, 0)
+  assert.equal(run.snake.score, 1)
+})
+
+test('debug runs keep driving without Snake ticks or losses', () => {
+  const run = newRun({ debug: true })
+  assert.equal(run.snake, null)
+  assert.equal(drive(run, 17, [], undefined, assert.fail), undefined)
+  assert.equal(drive(run, 24), 'crash')
+})
+
+test('pedestrians count once per hit before traffic appears', () => {
+  const run = newRun({ random: () => 0.5 })
+  assert.equal(play(run, 18, (i, keys) => {
+    if (i === 13.5 * 120) keys.add('KeyS')
+    if (i === 14.75 * 120) keys.delete('KeyS')
+  }), undefined)
+  assert.equal(run.kills, 1)
+  assert.equal(play(run, 5), undefined)
+  assert.equal(run.kills, 2)
+  assert.equal(run.traffic.length, 0)
+})
+
+test('traffic fills one lane at a time and leaves room to pass the first slower car', () => {
+  const run = newRun({ random: () => 0.5 })
+  const activeLanes = () => new Set(run.traffic.map((car) => car.x)).size
+  assert.equal(play(run, 29.5), undefined)
+  assert.equal(activeLanes(), 1)
+  assert.equal(play(run, 1), undefined)
+  assert.equal(activeLanes(), 2)
+  assert.ok(run.traffic.some((car) => car.x === run.x && car.velocity > 0))
+  assert.equal(play(run, 5, (_, keys) => {
+    if (run.z >= 805 && run.x < 4.65) keys.add('KeyD')
+    else keys.delete('KeyD')
+  }), undefined)
+  assert.equal(activeLanes(), 3)
+  assert.ok(run.traffic.every((car) => car.x < run.x))
+  assert.equal(play(run, 5), undefined)
+  assert.equal(activeLanes(), 4)
+})
+
+test('braking stops the car while Snake keeps moving', () => {
+  const run = newRun()
+  drive(run, 1)
+  assert.ok(run.speed > 0)
+  drive(run, 1, ['KeyS'])
+  assert.equal(run.speed, 0)
+  const distance = run.z
+  assert.equal(drive(run, 4, ['Space']), 'snake')
+  assert.equal(run.z, distance)
+  assert.equal(run.kills, 0)
+})
+
+test('upshifts drop revs under acceleration and braking returns the engine to idle', () => {
+  const run = newRun()
+  drive(run, 2)
+  const { speed, rpm } = run
+  drive(run, 0.5)
+  assert.ok(run.speed > speed)
+  assert.ok(run.rpm < rpm)
+  assert.equal(run.engineLoad, 1)
+  drive(run, 1.5, ['KeyS'])
+  assert.equal(run.gear, 0)
+  assert.equal(run.engineLoad, 0)
+  assert.equal(Math.round(run.rpm), 900)
+})
+
+test('braking cannot delay randomized crossings or traffic waves', () => {
+  for (const roll of [0, 0.9]) {
+    const run = newRun({ debug: true, random: () => roll })
+    drive(run, 4, ['Space'])
+    drive(run, 8 + roll * 2 - 0.05)
+    assert.equal(run.pedestrians.length, 0)
+    drive(run, 0.1)
+    assert.equal(run.pedestrians.length, 2)
+    assert.ok(run.z < 220)
+    drive(run, 10.9)
+    assert.equal(run.traffic.length, 0)
+    drive(run, 0.1)
+    assert.equal(run.traffic.length, 1)
+    assert.ok(run.z < 500)
+    const first = run.traffic[0]
+    drive(run, 4 + roll * 2)
+    assert.ok(run.traffic.some((car) => car !== first && car.x === first.x))
+  }
+})
+
+test('parking causes a fatal rear impact even with Snake alive', () => {
+  const run = newRun({ random: () => 0.5 })
+  assert.equal(play(run, 8, (_, keys) => keys.add('Space')), 'crash')
+  assert.equal(run.health, 0)
+  assert.equal(run.z, 0)
+  assert.ok(run.rearGap <= 0)
+  assert.ok(Math.abs(run.time - 7) < 0.01)
+})
+
+test('accelerating after the horn opens the gap again but briefly releasing the brake cannot reset it', () => {
+  const run = newRun({ debug: true, random: () => 0 })
+  const keys = new Set(['KeyS'])
+  let horns = 0
+  for (let i = 0; i < 360; i++) update(run, keys, 1 / 120, { horn: () => horns++ })
+  assert.equal(horns, 1)
+  assert.equal(run.honked, true)
+  assert.equal(drive(run, 9), undefined)
+  assert.equal(run.honked, false)
+  assert.equal(run.rearGap, run.followingDistance)
+  assert.equal(drive(run, 12, ['Space'], (i, held) => {
+    if (i % 120 === 0) held.delete('Space')
+    if (i % 120 === 12) held.add('Space')
+  }), 'crash')
+  assert.ok(run.rearGap <= 0)
+})
+
+test('the car stays on the road during the opening, then roadside collisions apply', () => {
+  const run = newRun()
+  assert.equal(play(run, 15, (_, keys) => keys.add('KeyD')), undefined)
+  assert.ok(run.x < 7)
+  assert.equal(play(run, 5, (_, keys) => keys.add('KeyD')), 'crash')
+  assert.ok(run.time >= 15)
+})
+
+test('keeping Snake alive still requires avoiding slower traffic', () => {
+  const run = newRun()
+  assert.equal(play(run, 41), 'crash')
+  assert.ok(run.time > 34 && run.time < 40)
+})
+
+function movingCar() {
+  const run = newRun()
+  run.time = 16
+  run.z = 350
+  run.speed = 20
+  return run
+}
+
+test('traffic draws a varied fleet and keeps each model until it leaves view', () => {
+  const run = movingCar()
+  run.time = 25
+  drive(run, 0.1)
+  const models = run.traffic.map((car) => car.model)
+  const fleet = [...models, ...run.vehiclePool]
+  for (const model of ['pickup', 'crewCab', 'boxTruck', 'semi', 'cityBus', 'schoolBus']) {
+    assert.equal(fleet.filter((name) => name === model).length, 1)
+  }
+  assert.ok(fleet.filter((name) => name === 'convertible').length <= 1)
+  drive(run, 0.5)
+  assert.deepEqual(run.traffic.map((car) => car.model), models)
+  run.traffic[0].z = run.z - 23
+  drive(run, 0.1)
+  assert.equal(run.traffic.length, 0)
+  assert.equal(run.vehiclePool.length, 11)
+})
+
+test('truck length and bus width affect rear impacts and sideswipes', () => {
+  for (const model of ['sedan', 'semi']) {
+    const run = movingCar()
+    run.traffic.push({ model, x: run.x, z: run.z + 8, velocity: 20 })
+    assert.equal(drive(run, 0.1), model === 'semi' ? 'crash' : undefined)
+  }
+  for (const model of ['sedan', 'cityBus']) {
+    const run = movingCar()
+    run.traffic.push({ model, x: run.x + 2, z: run.z, velocity: 20 })
+    assert.equal(drive(run, 0.1), undefined)
+    assert.equal(run.health, model === 'cityBus' ? 75 : 100)
+  }
+})
+
+test('a sustained sideswipe costs one health segment and separates both cars', () => {
+  const run = movingCar()
+  const car = { x: run.x + 1.8, z: run.z, velocity: 20 }
+  run.traffic.push(car)
+  assert.equal(drive(run, 0.5, ['KeyD']), undefined)
+  assert.equal(run.health, 75)
+  assert.ok(car.x - run.x >= 1.79)
+  assert.equal(drive(run, 0.2, ['KeyA']), undefined)
+  assert.equal(drive(run, 0.4, ['KeyD']), undefined)
+  assert.equal(run.health, 50)
+})
+
+test('the fourth distinct scrape is fatal and a new run restores health', () => {
+  const run = movingCar()
+  for (let i = 1; i <= 4; i++) {
+    run.traffic = [{ x: run.x + 1.6, z: run.z + 4, velocity: -9 }]
+    assert.equal(drive(run, 0.01), i === 4 ? 'crash' : undefined)
+    assert.equal(run.health, 100 - 25 * i)
+  }
+  assert.equal(newRun().health, 100)
+})
+
+test('head-on collisions and rear-ending another car are fatal at full health', () => {
+  for (const velocity of [-12, 8]) {
+    const run = movingCar()
+    run.traffic.push({ x: run.x, z: run.z + 5, velocity })
+    assert.equal(drive(run, 0.2), 'crash')
+    assert.equal(run.health, 0)
+  }
+})
+
+test('grazing a tree or scraping a wall is survivable but driving into a tree is fatal', () => {
+  const run = movingCar()
+  run.z = 323
+  run.x = 7.4
+  assert.equal(drive(run, 0.2), undefined)
+  assert.equal(run.health, 75)
+  run.z = 350
+  run.x = 10.2
+  assert.equal(drive(run, 0.25, ['KeyD']), undefined)
+  assert.equal(run.health, 50)
+  run.x = 8.35
+  run.z = 360
+  assert.equal(drive(run, 0.2), 'crash')
+})
+
+test('the five best Snake scores rank by meters then fewer deaths on ties', () => {
+  const scores = [
+    { snake: 1, meters: 2000, kills: 0 },
+    { snake: 3, meters: 700, kills: 1 },
+    { snake: 5, meters: 120, kills: 2 },
+    { snake: 3, meters: 900, kills: 3 },
+    { snake: 2, meters: 900, kills: 1 },
+  ]
+  const current = { snake: 3, meters: 900, kills: 0 }
+  const ranked = rankScores(scores, current)
+  assert.deepEqual(ranked, [scores[2], current, scores[3], scores[1], scores[4]])
+  assert.deepEqual(rankScores(ranked, scores[0]), ranked)
+})
+
+test('Snake rejects reversals and queues perpendicular turns', () => {
+  const snake = newSnake()
+  turn(snake, directions.ArrowLeft)
+  turn(snake, directions.ArrowDown)
+  turn(snake, directions.ArrowUp)
+  turn(snake, directions.ArrowLeft)
+  assert.ok(stepSnake(snake))
+  assert.deepEqual(snake.body[0], [6, 7])
+  assert.ok(stepSnake(snake))
+  assert.deepEqual(snake.body[0], [5, 7])
+  turn(snake, directions.ArrowUp)
+  assert.equal(stepSnake(snake), false)
+})
