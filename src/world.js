@@ -139,7 +139,7 @@ export function world(canvas, walls, mirror) {
     draw(run, shake) {
       camera.position.set(run.x, 1.43 + shake + 0.008 * Math.sin(run.z * 1.3), -run.z - 0.12)
       camera.rotation.set(
-        run.brake ? -0.025 * T.MathUtils.smoothstep(run.speed, 0, 4) : 0,
+        -0.013 * run.brakeDive,
         -run.steer * 0.14,
         run.steer * 0.043 + shake * 0.1,
         'YXZ',

@@ -108,6 +108,8 @@ export function newRun({ debug = false, random = Math.random } = {}) {
     steer: 0,
     time: 0,
     brake: false,
+    brakeDive: 0,
+    brakeDiveVelocity: 0,
     health: 100,
     roadsideContact: null,
     kills: 0,
@@ -272,6 +274,12 @@ function updateEngine(run, topSpeed, dt) {
   run.engineLoad = run.brake || run.rpm > target + 250 ? 0 : run.speed < topSpeed ? 1 : 0.4
 }
 
+function updateBrakeDive(run, dt) {
+  const target = run.brake ? Math.min(run.speed / 6, 1) : 0
+  run.brakeDiveVelocity += ((target - run.brakeDive) * 256 - run.brakeDiveVelocity * 20) * dt
+  run.brakeDive += run.brakeDiveVelocity * dt
+}
+
 export function update(run, keys, dt, events) {
   run.time += dt
   run.brake = keys.has('KeyS') || keys.has('Space')
@@ -279,6 +287,7 @@ export function update(run, keys, dt, events) {
   run.steer += (input - run.steer) * (1 - Math.exp(-10 * dt))
   const topSpeed = Math.min(37, 24 + run.z * 0.006)
   run.speed = Math.max(0, Math.min(topSpeed, run.speed + dt * (run.brake ? -13 : 5.2 - 0.09 * run.speed)))
+  updateBrakeDive(run, dt)
   updateEngine(run, topSpeed, dt)
   const angle = run.steer * Math.min(0.5, 9 / (run.speed || 1))
   run.x += Math.sin(angle) * run.speed * dt

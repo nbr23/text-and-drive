@@ -101,10 +101,24 @@ test('braking stops the car while Snake keeps moving', () => {
   assert.ok(run.speed > 0)
   drive(run, 1, ['KeyS'])
   assert.equal(run.speed, 0)
+  assert.ok(Math.abs(run.brakeDive) < 0.01)
   const distance = run.z
   assert.equal(drive(run, 4, ['Space']), 'snake')
   assert.equal(run.z, distance)
   assert.equal(run.kills, 0)
+})
+
+test('the car dips progressively under braking and settles after release', () => {
+  const run = newRun()
+  run.speed = 18
+  drive(run, 1 / 60, ['Space'])
+  assert.ok(run.brakeDive > 0 && run.brakeDive < 0.1)
+  drive(run, 0.3, ['Space'])
+  assert.ok(run.brakeDive > 0.9 && run.brakeDive < 1.1)
+  drive(run, 0.1)
+  assert.ok(run.brakeDive > 0 && run.brakeDive < 0.6)
+  drive(run, 0.5)
+  assert.ok(Math.abs(run.brakeDive) < 0.01)
 })
 
 test('upshifts drop revs under acceleration and braking returns the engine to idle', () => {
