@@ -1,11 +1,14 @@
-FROM node:24-bookworm-slim AS build
+FROM node:24-bookworm-slim AS test
 WORKDIR /app
 
 COPY package.json package-lock.json ./
 RUN npm ci
 
-COPY build.mjs ./
 COPY src/ ./src/
+RUN npm test
+
+FROM test AS build
+COPY build.mjs ./
 COPY assets/ ./assets/
 RUN npm run build
 
