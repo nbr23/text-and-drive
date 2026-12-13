@@ -50,9 +50,7 @@ async function load(url, image = new Image()) {
   return image
 }
 
-function punchline(kills, score, previous) {
-  const worthIt = 'But did you see that score? Worth it!'
-  if (score >= 5 && previous !== worthIt) return worthIt
+function punchline(kills, previous) {
   const lines = kills
     ? [
         'But they weren’t looking where they were going.',
@@ -200,7 +198,7 @@ async function game() {
       $('h2').textContent = crash ? 'You died!!!' : 'You lost at Snake!!'
       lastPunchline = debug
         ? `Drove ${formatDistance(meters)} ${distanceUnit}.`
-        : punchline(run.kills, run.snake.score, lastPunchline)
+        : punchline(run.kills, lastPunchline)
       const tally = run.kills ? `Also, you killed ${run.kills} pedestrian${run.kills === 1 ? '' : 's'}.` : ''
       const outcome = run.rearGap <= 0
         ? `You got rear-ended. They were playing Snake too. ${tally}`
