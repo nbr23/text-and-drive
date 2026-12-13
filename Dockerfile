@@ -1,4 +1,4 @@
-FROM node:24-bookworm-slim AS test
+FROM --platform=$BUILDPLATFORM node:24-bookworm-slim AS test
 WORKDIR /app
 
 COPY package.json package-lock.json ./
