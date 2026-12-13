@@ -194,7 +194,7 @@ nav svg {
 #hud,
 [data-mode='running'] #menu,
 [data-mode='impact'] #menu,
-body:not([data-mode='ready']) #title {
+body:not([data-mode='ready']) :is(#title, #tagline) {
   display: none;
 }
 .muted .silent,
@@ -327,6 +327,18 @@ h2 {
   left: 105%;
   transform: scaleX(-1);
 }
+#menu a {
+  position: absolute;
+  right: 2%;
+  bottom: 3.6%;
+  pointer-events: auto;
+  color: inherit;
+  font-size: clamp(14px, 1.28 * var(--u), 30px);
+  text-shadow: 0 2px 5px #000;
+}
+#menu a:hover {
+  color: var(--hot);
+}
 #actions {
   position: absolute;
   bottom: 3.6%;
@@ -397,6 +409,15 @@ h2 {
   font-size: calc(7.8 * var(--u));
   text-transform: uppercase;
 }
+#tagline {
+  position: absolute;
+  top: calc(6.5% + 13 * var(--u));
+  width: 100%;
+  margin: 0;
+  text-align: center;
+  font-style: italic;
+}
+#tagline,
 #outcome p,
 #remark {
   font-size: calc(2.1 * var(--u));

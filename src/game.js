@@ -157,7 +157,7 @@ async function game() {
     if (mode !== 'running') return
     enter('paused')
     $('h2').textContent = 'Paused'
-    $('#outcome p').textContent = debug ? 'Snake is disabled.' : 'The car accelerates automatically. Keep Snake alive.'
+    $('#outcome p').textContent = debug ? 'Snake is disabled.' : $('#tagline').textContent
   }
   function finish(reason) {
     enter('impact')
@@ -274,7 +274,7 @@ async function game() {
   $('#start').onclick = start
   window.addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return
-    if (e.target.matches('button:focus-visible') && ['Space', 'Enter'].includes(e.code)) return
+    if (e.target.matches('button:focus-visible, a:focus-visible') && ['Space', 'Enter'].includes(e.code)) return
     if (directions[e.code] || e.code === 'Space') e.preventDefault()
     if (e.repeat) return
     if (e.code === 'Escape' || e.code === 'KeyP') return pause()
