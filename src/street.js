@@ -139,6 +139,10 @@ const signs = [
 export const billboardAds = [
   'PEDESTRIAN HIT YOUR CAR? WE SUE THEM!',
   'HE IS OUR SAVIOR',
+  '$9.99 DIVORCE',
+  'LUCKY 7 CASINO',
+  'PLAY THE LOTTERY. QUIT YOUR JOB.',
+  'YOUR AD HERE. 555-0100',
 ]
 const signColumns = 4
 const signHeight = Math.ceil(signs.length / signColumns) * 128
