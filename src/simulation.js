@@ -41,11 +41,12 @@ export const vehicleSizes = {
 }
 const spawnClearance = Math.max(...Object.values(vehicleSizes).map((size) => size.length)) / 2 + crossingStopGap
 const followerReach = playerHalfLength + vehicleSizes.sedan.length / 2
+const fullTrafficTime = 38
 const trafficPlan = [
-  { x: lanes[0], start: 23, velocity: -9 },
-  { x: lanes[2], start: 29, velocity: 8 },
-  { x: lanes[1], start: 34, velocity: -12 },
-  { x: lanes[3], start: 38, velocity: 11 },
+  { x: lanes[0], start: 8, velocity: -9 },
+  { x: lanes[2], start: 22, velocity: 8 },
+  { x: lanes[1], start: 31, velocity: -12 },
+  { x: lanes[3], start: fullTrafficTime, velocity: 11 },
 ]
 export const directions = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowRight: [1, 0], ArrowLeft: [-1, 0] }
 
@@ -206,7 +207,8 @@ function updateTraffic(run, dt, events) {
       if (Math.abs(obstacle.z - z) < obstacle.gap) z = obstacle.z + obstacle.gap
     }
     if (z + lane.velocity * dt > run.z + forwardRange) continue
-    lane.next = run.time + (lane.velocity < 0 ? 4 : 7) + run.random() * 2
+    const extraDelay = Math.max(0, fullTrafficTime - run.time) / 5
+    lane.next = run.time + (lane.velocity < 0 ? 4 : 7) + extraDelay + run.random() * 2
     run.traffic.push({ x: lane.x, z, velocity: lane.velocity, model: nextVehicle(run.vehiclePool, run.random) })
   }
   for (let i = run.traffic.length - 1; i >= 0; i--) {

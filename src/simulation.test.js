@@ -140,18 +140,18 @@ test('pedestrians already mid-crossing count once per hit in the right lane', ()
 test('traffic fills one lane at a time and leaves room to pass the first slower car', () => {
   const run = newRun({ random: () => 0.5 })
   const activeLanes = () => new Set(run.traffic.map((car) => car.x)).size
-  assert.equal(play(run, 29.5), undefined)
+  assert.equal(play(run, 22.5), undefined)
   assert.equal(activeLanes(), 1)
   assert.equal(play(run, 1), undefined)
   assert.equal(activeLanes(), 2)
   assert.ok(run.traffic.some((car) => car.x === run.x && car.velocity > 0))
-  assert.equal(play(run, 5, (_, keys) => {
-    if (run.z >= 805 && run.x < 4.65) keys.add('KeyD')
+  assert.equal(play(run, 9, (_, keys) => {
+    if (run.x < 4.65) keys.add('KeyD')
     else keys.delete('KeyD')
   }), undefined)
   assert.equal(activeLanes(), 3)
   assert.ok(run.traffic.every((car) => car.x < run.x))
-  assert.equal(play(run, 5), undefined)
+  assert.equal(play(run, 8), undefined)
   assert.equal(activeLanes(), 4)
 })
 
@@ -265,21 +265,24 @@ test('braking cannot delay randomized traffic waves', () => {
   for (const roll of [0, 0.9]) {
     const run = newRun({ debug: true, random: () => roll })
     drive(run, 4, ['Space'])
-    drive(run, 19 + roll * 2 - 0.05)
+    drive(run, 4 + roll * 2 - 0.05)
     assert.equal(run.traffic.length, 0)
     drive(run, 0.1)
     assert.equal(run.traffic.length, 1)
-    assert.ok(run.z < 500)
-    const first = run.traffic[0]
-    drive(run, 4 + roll * 2)
-    assert.ok(run.traffic.some((car) => car !== first && car.x === first.x))
+    assert.ok(run.z < 100)
+    assert.equal(run.traffic[0].x, lanes[0])
+    drive(run, 9.9)
+    assert.ok(run.traffic.every((car) => car.z < run.z))
+    drive(run, 0.2 + roll * 2)
+    assert.ok(run.traffic.some((car) => car.x === lanes[0] && car.z > run.z))
   }
 })
 
-test('oncoming cars keep spawning on schedule while the player is stopped', () => {
-  const run = newRun({ debug: true, random: () => 0 })
-  drive(run, 20)
-  assert.equal(drive(run, 3.1, ['Space']), undefined)
+test('oncoming cars keep spawning at full frequency while the player is stopped', () => {
+  const run = emptyRoad(() => 0)
+  run.trafficPlan = [run.trafficPlan[0]]
+  run.time = 38
+  assert.equal(drive(run, 0.1, ['Space']), undefined)
   assert.equal(run.speed, 0)
   assert.equal(run.traffic.length, 1)
   const stoppedAt = run.z
@@ -389,12 +392,12 @@ test('steering off either side from the start crashes into a tree or lamp post a
 test('keeping Snake alive still requires avoiding slower traffic', () => {
   const run = newRun()
   assert.equal(play(run, 41), 'crash')
-  assert.ok(run.time > 34 && run.time < 40)
+  assert.ok(run.time > 26 && run.time < 33)
 })
 
 function movingCar() {
   const run = newRun()
-  run.time = 16
+  run.time = 6
   run.z = 350
   run.speed = 20
   return run
@@ -402,7 +405,7 @@ function movingCar() {
 
 test('traffic draws a varied fleet and keeps each model until it leaves view', () => {
   const run = movingCar()
-  run.time = 25
+  run.time = 10
   drive(run, 0.1)
   const models = run.traffic.map((car) => car.model)
   const fleet = [...models, ...run.vehiclePool]
