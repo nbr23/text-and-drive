@@ -2,7 +2,9 @@ export const columns = 20
 export const rows = 16
 export const blockLength = 80
 export const crosswalk = 13
-export const obstacles = [6, 25, 43, 64]
+const obstacles = [6, 21, 43, 64]
+const unsignaledObstacles = [6, 15, 43, 64]
+export const guardrailX = 11.55
 export const poles = [9, 49]
 export const signalInterval = 5
 export const playerHalfLength = 1.85
@@ -223,34 +225,41 @@ function spawnCrossing(run) {
   }
 }
 
+export function roadsideObstacles(side, block) {
+  return side > 0 && block % signalInterval === 0 ? unsignaledObstacles : obstacles
+}
+
 function hitsRoadside(run, events) {
   const x = Math.abs(run.x)
   if (x < 7) {
     run.roadsideContact = null
     return false
   }
+  const side = Math.sign(run.x)
+  const limit = guardrailX - playerHalfWidth
   const front = run.z + 1.25
+  const block = Math.floor(front / blockLength)
   const z = front % blockLength
   const near = (offset) => Math.abs(z - offset) < 1.35
-  const signal = run.x > 0 && Math.floor(front / blockLength) % signalInterval !== 0
+  const signal = side > 0 && block % signalInterval !== 0
   let obstacle = null
   let clearance = 1.06
-  if (obstacles.some(near)) {
+  if (roadsideObstacles(side, block).some(near)) {
     obstacle = 8.35
     clearance = 1.12
   } else if (poles.some(near)) obstacle = 9.45
-  else if (near(run.x > 0 ? 12.6 : 16)) obstacle = 10.6
+  else if (near(side > 0 ? 12.6 : 16)) obstacle = 10.6
   else if (signal && near(crosswalk + 3)) obstacle = 8.5
 
   if (obstacle && Math.abs(x - obstacle) < clearance) {
     if (Math.abs(x - obstacle) < 0.72) return true
     const edge = obstacle + Math.sign(x - obstacle) * clearance
-    run.x = Math.sign(run.x) * Math.min(edge, 10.2)
-  } else if (x > 10.2) {
-    obstacle = 'wall'
-    run.x = Math.sign(run.x) * 10.2
+    run.x = side * Math.min(edge, limit)
+  } else if (x > limit) {
+    obstacle = 'guardrail'
+    run.x = side * limit
   } else {
-    const stillTouching = run.roadsideContact === 'wall' ? x >= 10 : obstacle === run.roadsideContact
+    const stillTouching = run.roadsideContact === 'guardrail' ? x >= limit - 0.2 : obstacle === run.roadsideContact
     if (!stillTouching) run.roadsideContact = null
     return false
   }
@@ -292,7 +301,6 @@ export function update(run, keys, dt, events) {
   const angle = run.steer * Math.min(0.5, 9 / (run.speed || 1))
   run.x += Math.sin(angle) * run.speed * dt
   run.z += Math.cos(angle) * run.speed * dt
-  if (run.time < 15) run.x = Math.max(-6.6, Math.min(6.6, run.x))
   if (updateFollower(run, dt, events) || hitsRoadside(run, events) || updateTraffic(run, dt, events)) {
     run.health = 0
     return 'crash'

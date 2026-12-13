@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { newSnake, newRun, update, turn, stepSnake, directions, lanes, crosswalk, mirrorRange, rankScores } from './simulation.js'
+import {
+  newSnake, newRun, update, turn, stepSnake, directions, lanes, crosswalk, guardrailX, mirrorRange, rankScores,
+} from './simulation.js'
 
 function drive(run, seconds, held = [], onStep = () => {}, onTick = () => {}) {
   const keys = new Set(held)
@@ -250,12 +252,14 @@ test('accelerating after the horn opens the gap again but briefly releasing the 
   assert.ok(run.rearGap <= 0)
 })
 
-test('the car stays on the road during the opening, then roadside collisions apply', () => {
-  const run = newRun()
-  assert.equal(play(run, 15, (_, keys) => keys.add('KeyD')), undefined)
-  assert.ok(run.x < 7)
-  assert.equal(play(run, 5, (_, keys) => keys.add('KeyD')), 'crash')
-  assert.ok(run.time >= 15)
+test('steering off either side from the start crashes into a tree or lamp post at full health', () => {
+  for (const [key, x, z] of [['KeyA', -8.35, 21], ['KeyD', 8.35, 15]]) {
+    const run = newRun()
+    assert.equal(drive(run, 4, [key], () => assert.equal(run.health, 100)), 'crash')
+    assert.ok(Math.abs(run.x - x) < 0.72)
+    assert.ok(run.z < z && run.z > z - 3)
+    assert.equal(run.health, 0)
+  }
 })
 
 test('keeping Snake alive still requires avoiding slower traffic', () => {
@@ -395,19 +399,33 @@ test('head-on collisions and rear-ending another car are fatal at full health', 
   }
 })
 
-test('grazing a tree or scraping a wall is survivable but driving into a tree is fatal', () => {
+test('grazing a tree is survivable but driving into a tree is fatal', () => {
   const run = movingCar()
   run.z = 323
   run.x = 7.4
   assert.equal(drive(run, 0.2), undefined)
   assert.equal(run.health, 75)
-  run.z = 350
-  run.x = 10.2
-  assert.equal(drive(run, 0.25, ['KeyD']), undefined)
-  assert.equal(run.health, 50)
   run.x = 8.35
   run.z = 360
   assert.equal(drive(run, 0.2), 'crash')
+})
+
+test('the car crosses the sidewalk and takes damage once per guardrail contact', () => {
+  for (const side of [-1, 1]) {
+    const run = movingCar()
+    const outward = side > 0 ? 'KeyD' : 'KeyA'
+    const inward = side > 0 ? 'KeyA' : 'KeyD'
+    run.x = side * 10.2
+    assert.equal(drive(run, 0.1, [outward]), undefined)
+    assert.ok(Math.abs(run.x) > 10.2)
+    assert.equal(run.health, 100)
+    assert.equal(drive(run, 0.3, [outward]), undefined)
+    assert.equal(Math.abs(run.x), guardrailX - 0.87)
+    assert.equal(run.health, 75)
+    assert.equal(drive(run, 0.2, [inward]), undefined)
+    assert.equal(drive(run, 0.3, [outward]), undefined)
+    assert.equal(run.health, 50)
+  }
 })
 
 test('the five best Snake scores rank by meters then fewer deaths on ties', () => {

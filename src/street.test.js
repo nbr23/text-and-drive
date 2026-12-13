@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
-import { blockLength, crosswalk, newRun, obstacles, poles, randomSource, signalInterval } from './simulation.js'
+import { blockLength, crosswalk, guardrailX, newRun, poles, randomSource, roadsideObstacles, signalInterval } from './simulation.js'
 import { sectionCount, signPanels, streamStreet } from './street.js'
 
 function panelKey(uv, i) {
@@ -167,10 +167,24 @@ test('roadside obstacles remain at the collision points as shopping centers chan
       return ray.intersectObject(block).length > 0
     }
     for (const side of [-1, 1]) {
-      for (const z of obstacles) assert.ok(present(side * 8.35, z))
+      for (const z of roadsideObstacles(side, n)) assert.ok(present(side * 8.35, z))
       for (const z of poles) assert.ok(present(side * 9.45, z))
       assert.ok(present(side * 10.6, side === 1 ? 12.6 : 16))
     }
     assert.equal(present(8.5, crosswalk + 3), n % signalInterval !== 0)
+  }
+})
+
+test('guardrails meet the collision boundary on both sides through block seams', () => {
+  const { scene } = street()
+  scene.updateMatrixWorld()
+  const ray = new T.Raycaster()
+  for (const side of [-1, 1]) {
+    ray.ray.direction.set(side, 0, 0)
+    for (const z of [0.01, 36, blockLength - 0.01, blockLength + 0.01]) {
+      ray.ray.origin.set(side * 10, 0.82, -z)
+      const [hit] = ray.intersectObject(scene)
+      assert.ok(Math.abs(hit.point.x - side * guardrailX) < 0.001)
+    }
   }
 })

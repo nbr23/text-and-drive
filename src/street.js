@@ -1,6 +1,8 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { blockLength, blocksBehind, crosswalk, obstacles, poles, signalInterval, randomSource, vehicleSizes } from './simulation.js'
+import {
+  blockLength, blocksBehind, crosswalk, guardrailX, poles, randomSource, roadsideObstacles, signalInterval, vehicleSizes,
+} from './simulation.js'
 
 export const sectionCount = blocksBehind + 4
 
@@ -288,6 +290,18 @@ function tree(group, x, z, height, leaves, rand) {
   }
 }
 
+function guardrail(group, side) {
+  const x = (offset) => side * (guardrailX + offset)
+  box(group, x(0.12), 0.72, -blockLength / 2, 0.1, 0.38, blockLength, 0x78747a)
+  for (const y of [0.62, 0.82]) {
+    box(group, x(0.05), y, -blockLength / 2, 0.1, 0.14, blockLength, 0xc0bbb2)
+  }
+  for (let z = -2; z > -blockLength; z -= 4) {
+    box(group, x(0.25), 0.46, z, 0.16, 0.96, 0.18, 0x655b58)
+    box(group, x(0.12), 0.96, z, 0.1, 0.14, 0.16, 0xffae32)
+  }
+}
+
 function roadBlock(road) {
   const group = new T.Group()
   ground(group, 0, -40, 15.4, 80, 0xffffff, road, 0)
@@ -297,16 +311,13 @@ function roadBlock(road) {
     for (const x of [-0.17, 0.17]) box(group, x, 0.022, -j * 8, 0.09, 0.044, 0.15, 0xffb83c)
   }
   for (const side of [-1, 1]) {
+    guardrail(group, side)
     box(group, side * 10.55, 0.07, -40, 1.8, 0.14, 80, 0xb4a897)
+    box(group, side * 8.7, 0.06, -40, 1.96, 0.12, 80, 0x79824f)
+    box(group, side * 7.8, 0.1, -40, 0.23, 0.2, 80, 0xd7c4ab)
     for (let i = 0; i < 40; i++) {
       const z = -i * 2 - 1
-      if (i % 20 >= 16) {
-        ground(group, side * 10, z, 5.2, 2, 0x6c6060, undefined, 0.15)
-      } else {
-        box(group, side * 8.7, 0.06, z, 1.96, 0.12, 2, 0x79824f)
-        box(group, side * 7.8, 0.1, z, 0.23, 0.2, 2, 0xd7c4ab)
-        ground(group, side * 10.55, z, 1.8, 0.035, 0x615453, undefined, 0.15)
-      }
+      ground(group, side * 10.55, z, 1.8, 0.035, 0x615453, undefined, 0.15)
     }
     for (const offset of poles) pole(group, side, -offset)
   }
@@ -527,7 +538,7 @@ function cornerLot(group, parking, side, z, lot, maps, rand) {
   } else roadsideShop(group, side, z, maps, rand, lot === 'garage')
 }
 
-function scenery(pair, maps, parking, rand) {
+function scenery(block, pair, maps, parking, rand) {
   const group = new T.Group()
   ground(group, 0, -40, 400, blockLength, 0x687045, undefined, -0.04)
   const tallSide = pick([-1, 1], rand)
@@ -542,7 +553,7 @@ function scenery(pair, maps, parking, rand) {
     parkingRow(group, parking, side * (setback - 5.3), center, 7, maps.fleet, rand)
     lot = pick(['parking', 'parking', 'gas', 'garage', 'diner', 'dealership', 'carWash'], rand, lot)
     cornerLot(group, parking, side, corner, lot, maps, rand)
-    for (const offset of obstacles) {
+    for (const offset of roadsideObstacles(side, block)) {
       if (rand() < 0.3) tree(group, side * 8.35, -offset, 6 + rand() * 3, maps.leaves, rand)
       else streetLight(group, side, -offset)
     }
@@ -595,7 +606,7 @@ export function streamStreet(scene, maps, rand = Math.random) {
       if (n === 0) opening = pair.map(([name]) => name)
       previous = pair
       section.parking.clear()
-      section.landscape = scenery(pair, maps, section.parking, rand)
+      section.landscape = scenery(n, pair, maps, section.parking, rand)
       group.add(section.landscape)
       group.position.z = -n * blockLength
     }
