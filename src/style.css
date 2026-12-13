@@ -13,6 +13,21 @@ body {
   user-select: none;
   overflow: hidden;
 }
+[data-mode='loading'] main {
+  visibility: hidden;
+}
+#status {
+  display: none;
+}
+[data-mode='loading'] #status {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 2em;
+  text-align: center;
+  font-size: clamp(20px, 2 * var(--u), 36px);
+}
 main {
   background: #ffa676;
   position: absolute;
@@ -461,11 +476,4 @@ h2 {
   text-align: center;
   font-style: italic;
   pointer-events: none;
-}
-#error {
-  inset: 30% 15% auto;
-  background: #161316;
-  padding: 2em;
-  text-align: center;
-  font-size: 24px;
 }

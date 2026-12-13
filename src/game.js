@@ -291,11 +291,11 @@ async function game() {
   })
   drawPhone(run.snake)
   render()
+  document.body.dataset.mode = mode
   requestAnimationFrame(frame)
 }
 
 game().catch((error) => {
   console.error(error)
-  $('#error').hidden = false
-  $('#error').textContent = 'Couldn’t start the game. Use a desktop browser with WebGL 2 enabled.'
+  $('#status').textContent = 'Couldn’t start the game. Use a desktop browser with WebGL 2 enabled.'
 })
