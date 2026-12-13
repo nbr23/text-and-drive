@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  newSnake, newRun, update, turn, stepSnake, directions, lanes, crosswalk, guardrailX, mirrorRange, rankScores,
+  newSnake, newRun, update, turn, stepSnake, directions, lanes, crosswalk, guardrailX, mirrorRange, rankScores, vehicleSizes,
 } from './simulation.js'
 
 function drive(run, seconds, held = [], onStep = () => {}, onTick = () => {}) {
@@ -95,6 +95,77 @@ test('traffic fills one lane at a time and leaves room to pass the first slower 
   assert.ok(run.traffic.every((car) => car.x < run.x))
   assert.equal(play(run, 5), undefined)
   assert.equal(activeLanes(), 4)
+})
+
+test('traffic in both directions queues for a crossing pedestrian and resumes once clear', () => {
+  for (const [model, x, direction] of [['sedan', lanes[2], 1], ['semi', lanes[1], -1]]) {
+    const run = newRun({ debug: true })
+    run.nextCrossing = Infinity
+    const person = { x: x - direction * 3.5, z: 60, velocity: direction * 1.25, hit: 0 }
+    const lead = { model, x, z: person.z - direction * 15, velocity: direction * 10 }
+    const next = { ...lead, model: 'sedan', z: lead.z - direction * 16 }
+    run.pedestrians.push(person)
+    run.traffic.push(lead, next)
+    drive(run, 3.5, ['Space'])
+    const halfLength = vehicleSizes[model].length / 2
+    assert.ok(direction * (person.z - lead.z) > halfLength)
+    assert.ok(direction * (lead.z - next.z) > halfLength + vehicleSizes.sedan.length / 2)
+    const stopped = [lead.z, next.z]
+    drive(run, 0.3, ['Space'])
+    assert.deepEqual([lead.z, next.z], stopped)
+    drive(run, 2, ['Space'])
+    assert.ok(direction * (lead.z - stopped[0]) > 0)
+    assert.ok(direction * (next.z - stopped[1]) > 0)
+    assert.equal(run.kills, 0)
+  }
+})
+
+test('a pedestrian waits for the rear of a truck already in the crossing', () => {
+  const run = newRun({ debug: true })
+  run.nextCrossing = Infinity
+  const truck = { model: 'semi', x: lanes[3], z: 60, velocity: 8 }
+  const person = { x: 7.3, z: truck.z, velocity: -1.5, hit: 0 }
+  run.traffic.push(truck)
+  run.pedestrians.push(person)
+  drive(run, 0.8, ['Space'])
+  assert.ok(person.x > truck.x + vehicleSizes.semi.width / 2)
+  drive(run, 1, ['Space'])
+  assert.ok(person.x < truck.x + vehicleSizes.semi.width / 2)
+})
+
+test('traffic ignores fallen pedestrians and walkers in other lanes', () => {
+  const run = newRun({ debug: true })
+  run.nextCrossing = Infinity
+  const car = { model: 'sedan', x: lanes[2], z: 45, velocity: 10 }
+  run.traffic.push(car)
+  run.pedestrians.push(
+    { x: car.x, z: 55, velocity: 1.5, hit: 1, impactSpeed: 10 },
+    { x: lanes[0], z: 55, velocity: 1.5, hit: 0 },
+  )
+  drive(run, 2, ['Space'])
+  assert.ok(Math.abs(car.z - 65) < 0.01)
+})
+
+test('new traffic spawns clear of occupied crossings without skipping a wave', () => {
+  const run = newRun({ debug: true, random: () => 0 })
+  run.nextCrossing = Infinity
+  const lane = run.trafficPlan[0]
+  lane.next = 0
+  run.vehiclePool.push('semi')
+  run.pedestrians.push({ x: lane.x, z: 130, velocity: 1.5, hit: 0 })
+  drive(run, 0.1, ['Space'])
+  assert.equal(run.traffic.length, 1)
+  assert.ok(run.traffic[0].z > 130 + vehicleSizes.semi.length / 2)
+})
+
+test('the rear follower waits for a walker before closing the gap again', () => {
+  const run = newRun({ debug: true })
+  run.nextCrossing = Infinity
+  run.rearGap = 60
+  run.pedestrians.push({ x: run.x - 1, z: -30, velocity: 1.5, hit: 0 })
+  assert.equal(drive(run, 1.2, ['Space']), undefined)
+  assert.ok(run.rearGap > 28)
+  assert.equal(drive(run, 1.5, ['Space']), 'crash')
 })
 
 test('braking stops the car while Snake keeps moving', () => {

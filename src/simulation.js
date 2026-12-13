@@ -19,6 +19,10 @@ export const lanes = [-5.55, -1.85, 1.85, 5.55]
 const maxTrafficAhead = 12
 const trafficRange = 265
 const trafficGap = 45
+const trafficAcceleration = 4
+const trafficBraking = 6
+const pedestrianClearance = 0.55
+const crossingStopGap = 1.5
 const maxPedestriansAhead = 10
 export const blocksBehind = Math.ceil(mirrorRange / blockLength)
 export const maxTraffic = maxTrafficAhead + blocksBehind * lanes.length
@@ -33,6 +37,8 @@ export const vehicleSizes = {
   cityBus: { width: 2.5, length: 11.8 },
   schoolBus: { width: 2.4, length: 10.4 },
 }
+const spawnClearance = Math.max(...Object.values(vehicleSizes).map((size) => size.length)) / 2 + crossingStopGap
+const followerReach = playerHalfLength + vehicleSizes.sedan.length / 2
 const trafficPlan = [
   { x: lanes[0], start: 23, velocity: -9 },
   { x: lanes[2], start: 29, velocity: 8 },
@@ -147,15 +153,52 @@ function nextVehicle(pool, random) {
   return pool.splice(Math.floor(random() * pool.length), 1)[0]
 }
 
+function crossingDistance(pedestrians, x, z, velocity, { width, length }) {
+  if (!velocity) return Infinity
+  const direction = Math.sign(velocity)
+  const clearance = width / 2 + pedestrianClearance
+  let distance = Infinity
+  for (const person of pedestrians) {
+    if (person.hit) continue
+    const gap = direction * (person.z - z) - length / 2
+    if (gap < pedestrianClearance) continue
+    const timeToClear = (gap + length) / Math.abs(velocity)
+    const endX = person.x + person.velocity * timeToClear
+    if (Math.min(person.x, endX) > x + clearance || Math.max(person.x, endX) < x - clearance) continue
+    distance = Math.min(distance, gap - crossingStopGap)
+  }
+  return Math.max(0, distance)
+}
+
+function advanceTraffic(run, car, size, dt) {
+  const direction = Math.sign(car.velocity)
+  const cruise = Math.abs(car.velocity)
+  let distance = crossingDistance(run.pedestrians, car.x, car.z, car.velocity, size)
+  for (const other of run.traffic) {
+    if (other.x !== car.x || direction * (other.z - car.z) <= 0) continue
+    const gap = direction * (other.z - car.z) - (size.length + vehicleSizes[other.model ?? 'sedan'].length) / 2
+    distance = Math.min(distance, gap - 2)
+  }
+  distance = Math.max(0, distance)
+  const speedLimit = Math.sqrt(2 * trafficBraking * distance)
+  car.speed = Math.min(cruise, (car.speed ?? cruise) + trafficAcceleration * dt, speedLimit)
+  const playerGap = run.z - car.z - playerHalfLength - size.length / 2
+  if (direction > 0 && playerGap >= 0) distance = Math.min(distance, Math.max(0, playerGap - 2))
+  car.z += direction * Math.min(car.speed * dt, distance)
+}
+
 function updateTraffic(run, dt, events) {
   for (const lane of run.trafficPlan) {
     if (run.time < lane.next) continue
     if (run.traffic.length >= maxTraffic) continue
     if (run.traffic.filter((car) => car.z >= run.z).length >= maxTrafficAhead) continue
     let z = run.z + 130 + run.random() * 30
-    const cars = run.traffic.filter((car) => car.x === lane.x).sort((a, b) => a.z - b.z)
-    for (const car of cars) {
-      if (Math.abs(car.z - z) < trafficGap) z = car.z + trafficGap
+    const obstacles = run.traffic.filter((car) => car.x === lane.x).map((car) => ({ z: car.z, gap: trafficGap }))
+    for (const person of run.pedestrians) {
+      if (!person.hit) obstacles.push({ z: person.z, gap: spawnClearance })
+    }
+    for (const obstacle of obstacles.sort((a, b) => a.z - b.z)) {
+      if (Math.abs(obstacle.z - z) < obstacle.gap) z = obstacle.z + obstacle.gap
     }
     if (z + lane.velocity * dt > run.z + trafficRange) continue
     lane.next = run.time + (lane.velocity < 0 ? 4 : 7) + run.random() * 2
@@ -163,15 +206,11 @@ function updateTraffic(run, dt, events) {
   }
   for (let i = run.traffic.length - 1; i >= 0; i--) {
     const car = run.traffic[i]
-    const { width, length } = vehicleSizes[car.model ?? 'sedan']
+    const size = vehicleSizes[car.model ?? 'sedan']
+    advanceTraffic(run, car, size, dt)
+    const { width, length } = size
     const clearance = width / 2 + playerHalfWidth
     const reach = length / 2 + playerHalfLength
-    const nextZ = car.z + car.velocity * dt
-    if (car.velocity > 0 && car.z <= run.z - reach) {
-      car.z = Math.max(car.z, Math.min(nextZ, run.z - reach - 2))
-    } else {
-      car.z = nextZ
-    }
     const dx = run.x - car.x
     const dz = Math.abs(car.z - run.z)
     if (dz < reach && Math.abs(dx) < clearance) {
@@ -187,18 +226,34 @@ function updateTraffic(run, dt, events) {
   return false
 }
 
-function updateFollower(run, dt, events) {
+function blocksCrossing(x, z, size, walkerX, walkerZ) {
+  return Math.abs(walkerZ - z) < size.length / 2 + pedestrianClearance &&
+    Math.abs(walkerX - x) < size.width / 2 + pedestrianClearance
+}
+
+function updateFollower(run, travel, dt, events) {
+  const gap = run.rearGap + travel
+  const z = run.z - gap - followerReach
   const dx = run.x - run.followerX
   const closingSpeed = followerSpeed * (1 - run.speed / 12)
   const swerveGap = Math.max(mergeGap, closingSpeed * (0.45 + Math.abs(dx) / swerveSpeed))
   const targetVx = run.rearGap <= swerveGap ? Math.max(-swerveSpeed, Math.min(swerveSpeed, dx * 6)) : 0
   run.followerVx += (targetVx - run.followerVx) * (1 - Math.exp(-14 * dt))
-  run.followerX += run.followerVx * dt
+  const nextX = run.followerX + run.followerVx * dt
+  if (run.pedestrians.some((p) => !p.hit && blocksCrossing(nextX, z, vehicleSizes.sedan, p.x, p.z))) {
+    run.followerVx = 0
+  } else {
+    run.followerX = nextX
+  }
 
   const aligned = Math.abs(run.x - run.followerX) < vehicleSizes.sedan.width / 2 + playerHalfWidth
+  let targetGap = run.rearGap
   if (aligned || run.rearGap > mergeGap || closingSpeed < 0) {
-    run.rearGap = Math.min(run.followingDistance, run.rearGap - closingSpeed * dt)
+    targetGap = Math.min(run.followingDistance, run.rearGap - closingSpeed * dt)
   }
+  const movement = gap - targetGap
+  const distance = crossingDistance(run.pedestrians, run.followerX, z, movement / dt, vehicleSizes.sedan)
+  run.rearGap = gap - Math.sign(movement) * Math.min(Math.abs(movement), distance)
   if (!run.honked && run.rearGap <= hornGap) {
     run.honked = true
     events.horn?.()
@@ -206,6 +261,15 @@ function updateFollower(run, dt, events) {
     run.honked = false
   }
   return run.rearGap <= 0
+}
+
+function canWalk(run, person, nextX) {
+  const z = run.z - run.rearGap - followerReach
+  if (blocksCrossing(run.followerX, z, vehicleSizes.sedan, nextX, person.z)) return false
+  for (const car of run.traffic) {
+    if (blocksCrossing(car.x, car.z, vehicleSizes[car.model ?? 'sedan'], nextX, person.z)) return false
+  }
+  return true
 }
 
 function spawnCrossing(run) {
@@ -300,8 +364,9 @@ export function update(run, keys, dt, events) {
   updateEngine(run, topSpeed, dt)
   const angle = run.steer * Math.min(0.5, 9 / (run.speed || 1))
   run.x += Math.sin(angle) * run.speed * dt
-  run.z += Math.cos(angle) * run.speed * dt
-  if (updateFollower(run, dt, events) || hitsRoadside(run, events) || updateTraffic(run, dt, events)) {
+  const travel = Math.cos(angle) * run.speed * dt
+  run.z += travel
+  if (updateFollower(run, travel, dt, events) || hitsRoadside(run, events) || updateTraffic(run, dt, events)) {
     run.health = 0
     return 'crash'
   }
@@ -314,7 +379,8 @@ export function update(run, keys, dt, events) {
       continue
     }
     if (!person.hit) {
-      person.x += person.velocity * dt
+      const nextX = person.x + person.velocity * dt
+      if (canWalk(run, person, nextX)) person.x = nextX
       if (Math.abs(person.x) > 9.8 && person.velocity * person.x > 0) person.velocity *= -1
       if (run.speed <= 0.5 || Math.abs(person.x - run.x) >= 1.07 || Math.abs(person.z - run.z - 0.85) >= 1.47) continue
       person.impactSpeed = run.speed * 0.68
