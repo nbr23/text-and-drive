@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import { blockLength, crosswalk, guardrailX, newRun, poles, randomSource, roadsideObstacles, signalInterval } from './simulation.js'
-import { sectionCount, signPanels, streamStreet } from './street.js'
+import { billboardAds, sectionCount, signPanels, streamStreet } from './street.js'
 
 function panelKey(uv, i) {
   return [uv.getX(i), uv.getY(i)].join(',')
@@ -106,6 +106,22 @@ test('passed scenery stays in the mirror until it can be recycled ahead', () => 
   assert.notEqual(first.children.at(-1), old)
   assert.equal(second.position.z, -blockLength)
   assert.equal(second.children.at(-1), ahead)
+})
+
+test('billboards alternate sides, cycle through the ads and change the opener on retry', () => {
+  const { scene, draw, run, signs } = street()
+  for (let n = 0; n <= billboardAds.length; n++) {
+    run.z = n * blockLength
+    draw(run)
+    const panels = signs(scene.children[n % sectionCount]).filter(({ y }) => y > 10)
+    assert.equal(panels.length, 1)
+    const [ad] = panels
+    assert.equal(Math.sign(ad.x), n % 2 === 0 ? -1 : 1)
+    assert.ok(ad.facing > 0.8)
+    assert.equal(ad.label, billboardAds[n % billboardAds.length])
+  }
+  draw(newRun())
+  assert.equal(signs(scene.children[0]).find(({ y }) => y > 10).label, billboardAds[1])
 })
 
 test('plazas remix tenants without repeating nearby shops and list their storefronts in order', () => {

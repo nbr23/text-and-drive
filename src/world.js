@@ -35,7 +35,7 @@ function rearView(renderer, scene, mirror) {
   }
 }
 
-export function world(canvas, walls, mirror) {
+export function world(canvas, walls, billboards, mirror) {
   const renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true })
   const camera = new T.PerspectiveCamera(62, 1, 0.08, 265)
   const scene = new T.Scene()
@@ -48,7 +48,7 @@ export function world(canvas, walls, mirror) {
   const follower = fleet.moving('sedan', true)
   const followerReach = playerHalfLength + vehicleSizes[follower.name].length / 2
   const cars = Array.from({ length: maxTraffic }, () => new T.Group())
-  const positionStreet = streets(scene, walls, fleet)
+  const positionStreet = streets(scene, walls, billboards, fleet)
   const people = pedestrians(maxPedestrians)
   scene.add(follower, ...cars, ...people.map((p) => p.group))
   const shadows = new T.InstancedMesh(

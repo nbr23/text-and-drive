@@ -2,6 +2,7 @@ import dashURL from '../assets/dash.png'
 import phoneURL from '../assets/phone.png'
 import skyURL from '../assets/sky.png'
 import wallsURL from '../assets/block.png'
+import billboardsURL from '../assets/billboards.png'
 import oopsie from '../assets/remarks/oopsie.wav'
 import watchOut from '../assets/remarks/watch-out.wav'
 import myBad from '../assets/remarks/my-bad.wav'
@@ -94,16 +95,17 @@ function showScores(scores, current) {
 }
 
 async function game() {
-  const [dashImage, walls, phoneImage] = await Promise.all([
+  const [dashImage, walls, phoneImage, billboards] = await Promise.all([
     load(dashURL),
     load(wallsURL),
     load(phoneURL),
+    load(billboardsURL),
     load(skyURL, $('#sky')),
     document.fonts.load('21px barlow-condensed'),
     document.fonts.load('40px silkscreen'),
     document.fonts.load('94px anton'),
   ])
-  const scene = world($('#world'), walls, $('#mirror canvas'))
+  const scene = world($('#world'), walls, billboards, $('#mirror canvas'))
   const dash = dashboard($('#dash'), dashImage)
   const glass = windshield($('#glass'))
   const drawPhone = phone($('#phone'), phoneImage)

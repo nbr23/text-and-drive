@@ -136,23 +136,40 @@ const signs = [
   ['SUE THEM!', '#a81721', '#fff1cb'],
 ]
 
+export const billboardAds = [
+  'PEDESTRIAN HIT YOUR CAR? WE SUE THEM!',
+  'HE IS OUR SAVIOR',
+]
 const signColumns = 4
-const signRows = Math.ceil(signs.length / signColumns)
-export const signPanels = new Map(signs.map(([label], index) => {
+const signHeight = Math.ceil(signs.length / signColumns) * 128
+const atlasWidth = signColumns * 512
+const billboardHeight = 352
+const atlasHeight = signHeight + Math.ceil(billboardAds.length / 2) * billboardHeight
+
+function panel(x, y, width, height) {
   const plane = new T.PlaneGeometry()
   const uv = plane.attributes.uv
-  const column = index % signColumns
-  const row = signRows - 1 - Math.floor(index / signColumns)
+  const bottom = atlasHeight - y - height
   for (let i = 0; i < uv.count; i++) {
-    uv.setXY(i, (column + uv.getX(i)) / signColumns, (row + uv.getY(i)) / signRows)
+    uv.setXY(i, (x + uv.getX(i) * width) / atlasWidth, (bottom + uv.getY(i) * height) / atlasHeight)
   }
-  return [label, plane]
-}))
+  return plane
+}
 
-function signTexture() {
-  const ctx = surface(512 * signColumns, 128 * signRows)
+export const signPanels = new Map()
+for (const [i, [label]] of signs.entries()) {
+  signPanels.set(label, panel(i % signColumns * 512, Math.floor(i / signColumns) * 128, 512, 128))
+}
+for (const [i, label] of billboardAds.entries()) {
+  const y = signHeight + Math.floor(i / 2) * billboardHeight
+  signPanels.set(label, panel(i % 2 * 1024, y, 1024, billboardHeight))
+}
+
+function signTexture(image) {
+  const ctx = surface(atlasWidth, atlasHeight)
   ctx.fillStyle = '#31272a'
-  ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height)
+  ctx.fillRect(0, 0, atlasWidth, signHeight)
+  ctx.drawImage(image, 0, signHeight)
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
   for (const [i, [label, background, ink, font]] of signs.entries()) {
@@ -357,6 +374,27 @@ function sign(group, map, label, x, y, z, width, rotation = 0) {
   box(group, x, y, z, width, width / 4, 0, 0xffffff, map, rotation).geometry = signPanels.get(label)
 }
 
+function billboard(group, side, divider, map, label) {
+  const angle = -side * 0.55
+  const cos = Math.cos(angle)
+  const sin = Math.sin(angle)
+  function part(x, y, z, w, h, d, color, texture) {
+    const cx = side * 22 + x * cos + z * sin
+    return box(group, cx, y, divider - x * sin + z * cos, w, h, d, color, texture, angle)
+  }
+  const steel = 0x50484a
+  part(0, 0.5, -0.55, 1.5, 1, 1.5, 0xaea294)
+  part(0, 4.5, -0.55, 0.92, 9, 0.92, steel)
+  part(0, 8.2, -0.55, 14, 0.9, 0.75, steel)
+  part(0, 10.65, 0, 16.18, 5.68, 0.38, 0x393139)
+  part(0, 10.65, 0.21, 16, 5.5, 0, 0xffffff, map).geometry = signPanels.get(label)
+  part(0, 7.72, 0.48, 16.2, 0.14, 0.96, 0x887d75)
+  for (const x of [-6, -2, 2, 6]) {
+    part(x, 7.6, 0.72, 0.11, 0.13, 2.3, steel)
+    part(x, 7.78, 1.8, 0.86, 0.34, 0.34, 0x302d34)
+  }
+}
+
 function directory(group, side, map, plaza, tall) {
   const x = side * 10.6
   const z = side === 1 ? -12.6 : -16
@@ -538,15 +576,17 @@ function cornerLot(group, parking, side, z, lot, maps, rand) {
   } else roadsideShop(group, side, z, maps, rand, lot === 'garage')
 }
 
-function scenery(block, pair, maps, parking, rand) {
+function scenery(block, pair, ad, maps, parking, rand) {
   const group = new T.Group()
   ground(group, 0, -40, 400, blockLength, 0x687045, undefined, -0.04)
   const tallSide = pick([-1, 1], rand)
   let lot
   for (const side of [-1, 1]) {
+    const hasBillboard = side === (block % 2 === 0 ? -1 : 1)
     const plaza = pair[side === 1 ? 1 : 0]
     const setback = 23 + rand() * 5
-    const [center, corner, divider] = rand() < 0.5 ? [-27, -67, -54] : [-53, -13, -26]
+    const [center, corner, divider] = hasBillboard || rand() < 0.5 ? [-27, -67, -54] : [-53, -13, -26]
+    if (hasBillboard) billboard(group, side, divider, maps.signs, ad)
     ground(group, side * 28, -40, 32, blockLength, 0x645b60, undefined, 0)
     directory(group, side, maps.signs, plaza, side === tallSide)
     shoppingCenter(group, side, center, setback, plaza.slice(1), maps, rand)
@@ -554,13 +594,15 @@ function scenery(block, pair, maps, parking, rand) {
     lot = pick(['parking', 'parking', 'gas', 'garage', 'diner', 'dealership', 'carWash'], rand, lot)
     cornerLot(group, parking, side, corner, lot, maps, rand)
     for (const offset of roadsideObstacles(side, block)) {
-      if (rand() < 0.3) tree(group, side * 8.35, -offset, 6 + rand() * 3, maps.leaves, rand)
-      else streetLight(group, side, -offset)
+      if ((!hasBillboard || offset > -divider) && rand() < 0.3) {
+        tree(group, side * 8.35, -offset, 6 + rand() * 3, maps.leaves, rand)
+      } else streetLight(group, side, -offset)
     }
     for (let i = 0; i < 11; i++) {
       tree(group, side * (46 + rand() * 10), -rand() * blockLength, 11 + rand() * 10, maps.leaves, rand)
     }
     for (const z of [-3, divider, -70]) {
+      if (hasBillboard && z === divider) continue
       if ((lot === 'dealership' || lot === 'carWash') && Math.abs(z - corner) <= 10) continue
       ground(group, side * 13.7, z, 2.8, 4, 0x707849)
       tree(group, side * 13.7, z, 6 + rand() * 4, maps.leaves, rand)
@@ -584,9 +626,11 @@ export function streamStreet(scene, maps, rand = Math.random) {
   })
   let lastRun, previous
   let opening = []
+  let firstAd = 0
   return (run) => {
     const restart = run !== lastRun
     if (restart) {
+      if (lastRun) firstAd = (firstAd + 1) % billboardAds.length
       lastRun = run
       previous = []
     }
@@ -606,19 +650,20 @@ export function streamStreet(scene, maps, rand = Math.random) {
       if (n === 0) opening = pair.map(([name]) => name)
       previous = pair
       section.parking.clear()
-      section.landscape = scenery(n, pair, maps, section.parking, rand)
+      const ad = billboardAds.at((n + firstAd) % billboardAds.length)
+      section.landscape = scenery(n, pair, ad, maps, section.parking, rand)
       group.add(section.landscape)
       group.position.z = -n * blockLength
     }
   }
 }
 
-export function streets(scene, image, fleet) {
+export function streets(scene, image, billboards, fleet) {
   const rand = randomSource(34)
   return streamStreet(scene, {
     road: roadTexture(rand),
     leaves: treeTexture(rand),
-    signs: signTexture(),
+    signs: signTexture(billboards),
     fleet,
     ...wallTextures(image),
   })
