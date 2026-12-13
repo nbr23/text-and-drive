@@ -352,7 +352,7 @@ function hitsRoadside(run, events) {
 
 export function rankScores(scores, current) {
   return [current, ...scores]
-    .sort((a, b) => b.snake - a.snake || b.meters - a.meters || a.kills - b.kills)
+    .sort((a, b) => b.snake - a.snake || b.meters - a.meters)
     .slice(0, 5)
 }
 

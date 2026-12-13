@@ -551,7 +551,7 @@ test('the car crosses the sidewalk and takes damage once per guardrail contact',
   }
 })
 
-test('the five best Snake scores rank by meters then fewer deaths on ties', () => {
+test('the top five scores break ties by distance and ignore casualties', () => {
   const scores = [
     { snake: 1, meters: 2000, kills: 0 },
     { snake: 3, meters: 700, kills: 1 },
@@ -559,7 +559,7 @@ test('the five best Snake scores rank by meters then fewer deaths on ties', () =
     { snake: 3, meters: 900, kills: 3 },
     { snake: 2, meters: 900, kills: 1 },
   ]
-  const current = { snake: 3, meters: 900, kills: 0 }
+  const current = { snake: 3, meters: 900, kills: 4 }
   const ranked = rankScores(scores, current)
   assert.deepEqual(ranked, [scores[2], current, scores[3], scores[1], scores[4]])
   assert.deepEqual(rankScores(ranked, scores[0]), ranked)

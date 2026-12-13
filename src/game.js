@@ -100,8 +100,8 @@ function showScores(scores, current) {
       row.cells[0].append(' You')
     }
     row.insertCell().textContent = score.snake
-    row.insertCell().textContent = score.kills
     row.insertCell().textContent = formatDistance(score.meters)
+    row.insertCell().textContent = score.kills
   })
 }
 
