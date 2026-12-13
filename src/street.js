@@ -234,13 +234,15 @@ export function batch(group) {
     if (!buckets.has(map)) buckets.set(map, [])
     part.updateMatrix()
     const geometry = new T.BufferGeometry().copy(part.geometry).applyMatrix4(part.matrix)
-    const colors = new T.BufferAttribute(new Float32Array(geometry.attributes.normal.count * 3), 3)
-    for (let i = 0; i < geometry.attributes.normal.count; i++) {
-      normal.fromBufferAttribute(geometry.attributes.normal, i)
-      const shade = map ? 1 : 0.65 + normal.y * 0.34 - normal.x * 0.14 - normal.z * 0.21
-      colors.setXYZ(i, color.r * shade, color.g * shade, color.b * shade)
+    if (!geometry.hasAttribute('color')) {
+      const colors = new T.BufferAttribute(new Float32Array(geometry.attributes.normal.count * 3), 3)
+      for (let i = 0; i < geometry.attributes.normal.count; i++) {
+        normal.fromBufferAttribute(geometry.attributes.normal, i)
+        const shade = map ? 1 : 0.65 + normal.y * 0.34 - normal.x * 0.14 - normal.z * 0.21
+        colors.setXYZ(i, color.r * shade, color.g * shade, color.b * shade)
+      }
+      geometry.setAttribute('color', colors)
     }
-    geometry.setAttribute('color', colors)
     buckets.get(map).push(geometry)
   }
   group.clear()

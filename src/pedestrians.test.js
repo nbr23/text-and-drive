@@ -40,6 +40,16 @@ test('each walk keeps a foot planted through the stride in both directions', () 
   }
 })
 
+test('a pedestrian waiting at the curb stands still from the first frame', () => {
+  const [{ group, pose }] = pedestrians(1)
+  const person = { x: 8.2, z: 13, velocity: -1.5, wait: 1, hit: 0 }
+  pose(person, 0)
+  const initial = bounds(group)
+  assert.ok(initial.getSize(new T.Vector3()).x < 0.5)
+  pose(person, 0.25)
+  assert.deepEqual(bounds(group), initial)
+})
+
 test('walkers settle when blocked, turn around and reset when assigned to a new crossing', () => {
   const [{ group, pose }] = pedestrians(1)
   const person = { x: 2, z: 13, velocity: 1.5, hit: 0 }

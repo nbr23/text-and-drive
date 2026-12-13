@@ -1,8 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  newSnake, newRun, update, turn, stepSnake, directions, lanes, crosswalk, guardrailX, mirrorRange, rankScores, vehicleSizes,
+  newSnake, newRun, update, turn, stepSnake, directions, lanes, blockLength, crosswalk, guardrailX, forwardRange,
+  mirrorRange, randomSource, rankScores, vehicleSizes,
 } from './simulation.js'
+
+function emptyRoad(random) {
+  const run = newRun({ debug: true, random })
+  run.pedestrians = []
+  run.nextCrossing = Infinity
+  return run
+}
 
 function drive(run, seconds, held = [], onStep = () => {}, onTick = () => {}) {
   const keys = new Set(held)
@@ -38,21 +46,71 @@ function play(run, seconds, onStep) {
   })
 }
 
-test('pedestrians start crossing at the first crosswalk within half a second, even with the brake held', () => {
+test('every visible crosswalk has a pair of walkers before the first frame', () => {
+  const run = newRun()
+  for (let z = crosswalk; z < forwardRange; z += blockLength) {
+    const walkers = run.pedestrians.filter((p) => Math.abs(p.z - z) < 1)
+    assert.equal(walkers.length, 2)
+    assert.ok(walkers[0].velocity * walkers[1].velocity < 0)
+  }
+})
+
+test('later pairs spawn beyond the camera on schedule, even with the brake held', () => {
   for (const roll of [0.2, 0.9]) {
     for (const held of [[], ['Space']]) {
       const run = newRun({ random: () => roll })
-      drive(run, roll * 0.5 - 0.05, held)
-      assert.equal(run.pedestrians.length, 0)
+      const initial = run.pedestrians.length
+      drive(run, 2.5 + roll * 1.5 - 0.05, held)
+      assert.equal(run.pedestrians.length, initial)
       drive(run, 0.1, held)
-      assert.equal(run.pedestrians.length, 2)
-      assert.ok(run.pedestrians.every((person) => Math.abs(person.z - crosswalk) < 1))
-      drive(run, 2.5 + roll * 1.5 - 0.1, held)
-      assert.equal(run.pedestrians.length, 2)
-      drive(run, 0.1, held)
-      assert.equal(run.pedestrians.length, 4)
+      assert.equal(run.pedestrians.length, initial + 2)
+      assert.ok(run.pedestrians.slice(initial).every((p) => p.z - run.z > forwardRange))
     }
   }
+})
+
+test('pedestrians walking in either direction can start in any lane', () => {
+  const random = randomSource(27)
+  const walkers = Array.from({ length: 16 }, () => newRun({ random }).pedestrians).flat()
+  for (const x of lanes) {
+    for (const direction of [-1, 1]) {
+      assert.ok(walkers.some((p) => Math.abs(p.x - x) < 1 && p.velocity * direction > 0))
+    }
+  }
+})
+
+test('one pedestrian can wait at the curb while the other is already crossing', () => {
+  const run = newRun({ random: randomSource(2) })
+  const [waiting, walking] = run.pedestrians
+  const curb = waiting.x
+  const start = walking.x
+  assert.ok(curb > 7.7 && waiting.velocity < 0)
+  drive(run, 1, ['Space'])
+  assert.equal(waiting.x, curb)
+  assert.ok(walking.x > start)
+  drive(run, 1.5, ['Space'])
+  assert.ok(waiting.x < 7.7)
+})
+
+test('traffic can clear the crosswalk during a curb wait', () => {
+  const run = emptyRoad()
+  const car = { x: lanes[3], z: 50, velocity: 10 }
+  run.traffic.push(car)
+  run.pedestrians.push({ x: 8.2, z: 60, velocity: -1.5, wait: 2, hit: 0 })
+  drive(run, 1.5, ['Space'])
+  assert.ok(Math.abs(car.z - 65) < 0.01)
+})
+
+test('pedestrians spawn clear of a truck straddling the camera limit', () => {
+  const run = emptyRoad(() => 0.62)
+  const z = crosswalk + 4 * blockLength
+  run.z = z - forwardRange - 1
+  const truck = { model: 'semi', x: lanes[2], z: z - 2, velocity: 8 }
+  run.traffic.push(truck)
+  run.nextCrossing = 0
+  drive(run, 1 / 120, ['Space'])
+  assert.equal(run.pedestrians.length, 2)
+  assert.ok(run.pedestrians.every((p) => Math.abs(p.z - z) < 1 && Math.abs(p.x - truck.x) > vehicleSizes.semi.width / 2))
 })
 
 test('Snake can still end a run before traffic arrives', () => {
@@ -68,8 +126,8 @@ test('debug runs keep driving without Snake ticks or losses', () => {
   assert.equal(drive(run, 24), 'crash')
 })
 
-test('pedestrians count once per hit before traffic appears', () => {
-  const run = newRun({ random: () => 0.9 })
+test('pedestrians already mid-crossing count once per hit in the right lane', () => {
+  const run = newRun({ random: randomSource(88) })
   run.x = lanes[3]
   assert.equal(play(run, 2.5), undefined)
   assert.equal(run.kills, 1)
@@ -99,8 +157,7 @@ test('traffic fills one lane at a time and leaves room to pass the first slower 
 
 test('traffic in both directions queues for a crossing pedestrian and resumes once clear', () => {
   for (const [model, x, direction] of [['sedan', lanes[2], 1], ['semi', lanes[1], -1]]) {
-    const run = newRun({ debug: true })
-    run.nextCrossing = Infinity
+    const run = emptyRoad()
     const person = { x: x - direction * 3.5, z: 60, velocity: direction * 1.25, hit: 0 }
     const lead = { model, x, z: person.z - direction * 15, velocity: direction * 10 }
     const next = { ...lead, model: 'sedan', z: lead.z - direction * 16 }
@@ -121,8 +178,7 @@ test('traffic in both directions queues for a crossing pedestrian and resumes on
 })
 
 test('a pedestrian waits for the rear of a truck already in the crossing', () => {
-  const run = newRun({ debug: true })
-  run.nextCrossing = Infinity
+  const run = emptyRoad()
   const truck = { model: 'semi', x: lanes[3], z: 60, velocity: 8 }
   const person = { x: 7.3, z: truck.z, velocity: -1.5, hit: 0 }
   run.traffic.push(truck)
@@ -134,8 +190,7 @@ test('a pedestrian waits for the rear of a truck already in the crossing', () =>
 })
 
 test('traffic ignores fallen pedestrians and walkers in other lanes', () => {
-  const run = newRun({ debug: true })
-  run.nextCrossing = Infinity
+  const run = emptyRoad()
   const car = { model: 'sedan', x: lanes[2], z: 45, velocity: 10 }
   run.traffic.push(car)
   run.pedestrians.push(
@@ -147,8 +202,7 @@ test('traffic ignores fallen pedestrians and walkers in other lanes', () => {
 })
 
 test('new traffic spawns clear of occupied crossings without skipping a wave', () => {
-  const run = newRun({ debug: true, random: () => 0 })
-  run.nextCrossing = Infinity
+  const run = emptyRoad(() => 0)
   const lane = run.trafficPlan[0]
   lane.next = 0
   run.vehiclePool.push('semi')
@@ -159,8 +213,7 @@ test('new traffic spawns clear of occupied crossings without skipping a wave', (
 })
 
 test('the rear follower waits for a walker before closing the gap again', () => {
-  const run = newRun({ debug: true })
-  run.nextCrossing = Infinity
+  const run = emptyRoad()
   run.rearGap = 60
   run.pedestrians.push({ x: run.x - 1, z: -30, velocity: 1.5, hit: 0 })
   assert.equal(drive(run, 1.2, ['Space']), undefined)
@@ -241,7 +294,7 @@ test('oncoming cars keep spawning on schedule while the player is stopped', () =
 })
 
 test('a full lane admits a pending car as soon as a gap opens', () => {
-  const run = newRun({ debug: true, random: () => 0 })
+  const run = emptyRoad(() => 0)
   const lane = run.trafficPlan.find((lane) => lane.x === run.x)
   lane.next = 0
   for (const z of [220, 130, 175]) {
@@ -255,7 +308,7 @@ test('a full lane admits a pending car as soon as a gap opens', () => {
 })
 
 test('the follower appears late and holds its lane until the final second', () => {
-  const run = newRun({ debug: true, random: () => 0 })
+  const run = emptyRoad(() => 0)
   const startX = run.x
   drive(run, 6, [], () => assert.ok(run.rearGap > mirrorRange))
   drive(run, 0.4, ['KeyD'])
@@ -377,7 +430,7 @@ test('oncoming trucks stay in the mirror until the whole vehicle passes out of r
 })
 
 test('traffic and pedestrians in the mirror leave room for new arrivals ahead', () => {
-  const run = newRun({ debug: true, random: () => 0.5 })
+  const run = emptyRoad(() => 0.5)
   run.trafficPlan[0].next = 0
   run.nextCrossing = 0
   for (const x of lanes) {
@@ -392,7 +445,7 @@ test('traffic and pedestrians in the mirror leave room for new arrivals ahead', 
 })
 
 test('overtaken cars keep driving in the mirror and stop short when the player brakes', () => {
-  const run = newRun({ debug: true })
+  const run = emptyRoad()
   run.speed = 20
   const car = { model: 'sedan', x: run.x, z: -6, velocity: 11 }
   run.traffic.push(car)
@@ -405,8 +458,7 @@ test('overtaken cars keep driving in the mirror and stop short when the player b
 })
 
 test('pedestrians keep crossing in the mirror and hit pedestrians land and stay put', () => {
-  const run = newRun({ debug: true })
-  run.nextCrossing = Infinity
+  const run = emptyRoad()
   run.speed = 20
   const walker = { x: -6, z: 0, velocity: 1.5, hit: 0 }
   const struck = { x: run.x, z: 1, velocity: -1.5, hit: 0 }

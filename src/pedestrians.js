@@ -338,7 +338,7 @@ function pedestrian(style, index) {
     if (lastActor !== person) {
       phase = (index * 0.38) % 1
       group.rotation.y = facing
-      walking = 1
+      walking = person.wait > 0 ? 0 : 1
       lastActor = person
     } else if (time > lastTime) {
       const distance = Math.abs(x - lastX)

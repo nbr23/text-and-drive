@@ -4,14 +4,47 @@ import * as T from 'three'
 import { vehicleSizes } from './simulation.js'
 import { parkedModel, vehicleBody } from './vehicles.js'
 
+const bodies = [...Object.keys(vehicleSizes), 'sportSedan'].map((style) => vehicleBody(style, 0xffffff, new T.Texture()))
+
 test('every body fits its collision dimensions apart from mirrors and bumper trim', () => {
-  for (const [model, { width, length }] of Object.entries(vehicleSizes)) {
-    const body = vehicleBody(model, 0xffffff, new T.Texture())
+  for (const body of bodies) {
+    const model = body.name
+    const { width, length } = vehicleSizes[model]
     const bounds = new T.Box3().setFromObject(body)
     const size = bounds.getSize(new T.Vector3())
     assert.ok(Math.abs(bounds.min.y) < 0.001, model)
     assert.ok(Math.abs(size.x - width) < 0.4, model)
     assert.ok(Math.abs(size.z - length) < 0.25, model)
+  }
+})
+
+test('the sport sedan has a lower roof with the same road footprint', () => {
+  const [sedan, sportSedan] = bodies.filter((body) => body.name === 'sedan')
+  const classic = new T.Box3().setFromObject(sedan)
+  const sport = new T.Box3().setFromObject(sportSedan)
+  assert.ok(sport.max.y < classic.max.y)
+  for (const axis of ['x', 'z']) {
+    assert.equal(sport.min[axis], classic.min[axis])
+    assert.equal(sport.max[axis], classic.max[axis])
+  }
+})
+
+test('each body needs one mesh for its bodywork and at most one for signage', () => {
+  for (const body of bodies) {
+    assert.equal(body.children.filter((mesh) => !mesh.material.map).length, 1, body.name)
+    assert.ok(body.children.length <= 2, body.name)
+  }
+})
+
+test('headlight and taillight glows stay at opposite ends of every body', () => {
+  for (const body of bodies) {
+    const { width, length } = vehicleSizes[body.name]
+    for (const [key, end] of [['headlight', 1], ['taillight', -1]]) {
+      const [x, y, z] = body.userData[key]
+      assert.ok(x > 0 && x < width / 2, body.name)
+      assert.ok(y > 0 && y < 1.5, body.name)
+      assert.ok(Math.abs(z - end * length / 2) < 0.15, body.name)
+    }
   }
 })
 

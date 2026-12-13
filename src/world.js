@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { followerSpeed, maxPedestrians, maxTraffic, mirrorRange, playerHalfLength, vehicleSizes } from './simulation.js'
+import { followerSpeed, forwardRange, maxPedestrians, maxTraffic, mirrorRange, playerHalfLength, vehicleSizes } from './simulation.js'
 import { streets } from './street.js'
 import { pedestrians } from './pedestrians.js'
 import { vehicleFleet } from './vehicles.js'
@@ -37,7 +37,7 @@ function rearView(renderer, scene, mirror) {
 
 export function world(canvas, walls, billboards, mirror) {
   const renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true })
-  const camera = new T.PerspectiveCamera(62, 1, 0.08, 265)
+  const camera = new T.PerspectiveCamera(62, 1, 0.08, forwardRange)
   const scene = new T.Scene()
   scene.fog = new T.FogExp2(0xf1bb98, 0.009)
   const sun = new T.DirectionalLight(0xffb36a, 6)
@@ -111,7 +111,7 @@ export function world(canvas, walls, billboards, mirror) {
       })
       assignModels(people, run.pedestrians)
       for (const { group, pose, height, width, actor } of people) {
-        group.visible = Boolean(actor && actor.z - run.z < 115)
+        group.visible = Boolean(actor && actor.z - run.z < forwardRange)
         if (!group.visible) continue
         const ground = pose(actor, run.time)
         shadow(group.position.x, actor.z - height / 2, width * 0.95, height * 0.72, ground)

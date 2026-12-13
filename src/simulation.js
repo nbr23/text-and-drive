@@ -9,6 +9,7 @@ export const poles = [9, 49]
 export const signalInterval = 5
 export const playerHalfLength = 1.85
 const playerHalfWidth = 0.87
+export const forwardRange = 265
 export const mirrorRange = 155
 export const followerSpeed = 60
 const hornGap = 190
@@ -17,11 +18,12 @@ const mergeGap = 6
 const gearRatios = [470, 278, 200, 125]
 export const lanes = [-5.55, -1.85, 1.85, 5.55]
 const maxTrafficAhead = 12
-const trafficRange = 265
 const trafficGap = 45
 const trafficAcceleration = 4
 const trafficBraking = 6
 const pedestrianClearance = 0.55
+const crosswalkHalfWidth = 7.7
+const crossingOffset = 0.7
 const crossingStopGap = 1.5
 const maxPedestriansAhead = 10
 export const blocksBehind = Math.ceil(mirrorRange / blockLength)
@@ -106,7 +108,7 @@ export function stepSnake(snake) {
 
 export function newRun({ debug = false, random = Math.random } = {}) {
   const followingDistance = followerSpeed * (6 + random() * 2)
-  return {
+  const run = {
     x: lanes[2],
     z: 0,
     speed: 0,
@@ -126,7 +128,7 @@ export function newRun({ debug = false, random = Math.random } = {}) {
     vehiclePool: [],
     pedestrians: [],
     random,
-    nextCrossing: random() * 0.5,
+    nextCrossing: crossingInterval(random),
     trafficPlan: trafficPlan.map((lane) => ({ ...lane, next: lane.start + random() * 2 })),
     followingDistance,
     rearGap: followingDistance,
@@ -134,6 +136,8 @@ export function newRun({ debug = false, random = Math.random } = {}) {
     followerVx: 0,
     honked: false,
   }
+  for (let z = crosswalk; z - crossingOffset < forwardRange; z += blockLength) addCrossing(run, z)
+  return run
 }
 
 function takeDamage(run, events) {
@@ -163,7 +167,8 @@ function crossingDistance(pedestrians, x, z, velocity, { width, length }) {
     const gap = direction * (person.z - z) - length / 2
     if (gap < pedestrianClearance) continue
     const timeToClear = (gap + length) / Math.abs(velocity)
-    const endX = person.x + person.velocity * timeToClear
+    const walkTime = Math.max(0, timeToClear - (person.wait ?? 0))
+    const endX = person.x + person.velocity * walkTime
     if (Math.min(person.x, endX) > x + clearance || Math.max(person.x, endX) < x - clearance) continue
     distance = Math.min(distance, gap - crossingStopGap)
   }
@@ -200,7 +205,7 @@ function updateTraffic(run, dt, events) {
     for (const obstacle of obstacles.sort((a, b) => a.z - b.z)) {
       if (Math.abs(obstacle.z - z) < obstacle.gap) z = obstacle.z + obstacle.gap
     }
-    if (z + lane.velocity * dt > run.z + trafficRange) continue
+    if (z + lane.velocity * dt > run.z + forwardRange) continue
     lane.next = run.time + (lane.velocity < 0 ? 4 : 7) + run.random() * 2
     run.traffic.push({ x: lane.x, z, velocity: lane.velocity, model: nextVehicle(run.vehiclePool, run.random) })
   }
@@ -221,7 +226,7 @@ function updateTraffic(run, dt, events) {
     } else if (dz >= reach || Math.abs(dx) > clearance + 0.31) {
       car.scraping = false
     }
-    if (car.z + length / 2 < run.z - mirrorRange || car.z > run.z + trafficRange) run.traffic.splice(i, 1)
+    if (car.z + length / 2 < run.z - mirrorRange || car.z > run.z + forwardRange) run.traffic.splice(i, 1)
   }
   return false
 }
@@ -272,21 +277,34 @@ function canWalk(run, person, nextX) {
   return true
 }
 
+function crossingInterval(random) {
+  return 2.5 + random() * 1.5
+}
+
+function addCrossing(run, z) {
+  for (const side of [1, -1]) {
+    const curb = side * (crosswalkHalfWidth + 0.5)
+    const wait = run.random() < 0.25 ? 0.5 + run.random() * 3 : 0
+    const person = {
+      x: wait ? curb : (run.random() * 2 - 1) * crosswalkHalfWidth,
+      z: z - side * crossingOffset,
+      velocity: -side * (1.3 + run.random() * 0.4),
+      wait,
+      hit: 0,
+    }
+    if (!canWalk(run, person, person.x)) person.x = curb
+    run.pedestrians.push(person)
+  }
+}
+
 function spawnCrossing(run) {
-  run.nextCrossing += 2.5 + run.random() * 1.5
+  run.nextCrossing += crossingInterval(run.random)
   if (run.pedestrians.length + 2 > maxPedestrians) return
   if (run.pedestrians.filter((person) => person.z >= run.z).length + 2 > maxPedestriansAhead) return
-  const lead = Math.min(65, run.speed * 2)
-  let z = Math.ceil((run.z + lead - crosswalk) / blockLength) * blockLength + crosswalk
+  const start = run.z + forwardRange + crossingOffset
+  let z = Math.ceil((start - crosswalk) / blockLength) * blockLength + crosswalk
   while (run.pedestrians.some((person) => Math.abs(person.z - z) < 2)) z += blockLength
-  for (const side of [1, -1]) {
-    run.pedestrians.push({
-      x: side * (7.2 + run.random()),
-      z: z - side * 0.7,
-      velocity: -side * (1.3 + run.random() * 0.4),
-      hit: 0,
-    })
-  }
+  addCrossing(run, z)
 }
 
 export function roadsideObstacles(side, block) {
@@ -380,7 +398,8 @@ export function update(run, keys, dt, events) {
     }
     if (!person.hit) {
       const nextX = person.x + person.velocity * dt
-      if (canWalk(run, person, nextX)) person.x = nextX
+      if (person.wait > 0) person.wait = Math.max(0, person.wait - dt)
+      else if (canWalk(run, person, nextX)) person.x = nextX
       if (Math.abs(person.x) > 9.8 && person.velocity * person.x > 0) person.velocity *= -1
       if (run.speed <= 0.5 || Math.abs(person.x - run.x) >= 1.07 || Math.abs(person.z - run.z - 0.85) >= 1.47) continue
       person.impactSpeed = run.speed * 0.68
