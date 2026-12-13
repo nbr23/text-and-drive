@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { newSnake, newRun, update, turn, stepSnake, directions, rankScores } from './simulation.js'
+import { newSnake, newRun, update, turn, stepSnake, directions, lanes, mirrorRange, rankScores } from './simulation.js'
 
 function drive(run, seconds, held = [], onStep = () => {}, onTick = () => {}) {
   const keys = new Set(held)
@@ -134,6 +134,49 @@ test('braking cannot delay randomized crossings or traffic waves', () => {
     drive(run, 4 + roll * 2)
     assert.ok(run.traffic.some((car) => car !== first && car.x === first.x))
   }
+})
+
+test('the follower appears late and holds its lane until the final second', () => {
+  const run = newRun({ debug: true, random: () => 0 })
+  const startX = run.x
+  drive(run, 6, [], () => assert.ok(run.rearGap > mirrorRange))
+  drive(run, 0.4, ['KeyD'])
+  drive(run, 4.5, ['Space'])
+  assert.ok(run.x > startX + 3)
+  assert.equal(run.honked, true)
+  assert.ok(run.rearGap > mirrorRange)
+
+  drive(run, 1.9, ['Space'])
+  assert.ok(run.rearGap < mirrorRange)
+  assert.equal(run.followerX, startX)
+  drive(run, 0.5, ['Space'])
+  assert.ok(run.followerX > startX && run.followerX < run.x)
+  assert.equal(drive(run, 0.6, ['Space']), 'crash')
+  assert.ok(Math.abs(run.followerX - run.x) < 0.1)
+})
+
+test('the follower waits longer to swerve while the player is still rolling', () => {
+  const run = newRun({ debug: true })
+  run.speed = 8
+  run.rearGap = 40
+  run.x = lanes[1]
+  const startX = run.followerX
+  drive(run, 0.25)
+  assert.equal(run.followerX, startX)
+  drive(run, 0.5, ['Space'])
+  assert.ok(run.followerX < startX)
+  assert.equal(drive(run, 0.5, ['Space']), 'crash')
+})
+
+test('a late lane change delays rear impact until the cars overlap', () => {
+  const run = newRun({ debug: true })
+  run.rearGap = 3
+  run.honked = true
+  run.x = lanes[3]
+  assert.equal(drive(run, 0.2, ['Space']), undefined)
+  assert.ok(run.rearGap > 0)
+  assert.equal(drive(run, 1, ['Space']), 'crash')
+  assert.ok(Math.abs(run.followerX - run.x) < 1.8)
 })
 
 test('parking causes a fatal rear impact even with Snake alive', () => {

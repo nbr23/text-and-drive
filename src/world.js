@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { maxPedestrians, maxTraffic, playerHalfLength, vehicleSizes } from './simulation.js'
+import { followerSpeed, maxPedestrians, maxTraffic, mirrorRange, playerHalfLength, vehicleSizes } from './simulation.js'
 import { box, batch, streets } from './street.js'
 import { vehicleFleet } from './vehicles.js'
 
@@ -71,7 +71,7 @@ function assignModels(models, actors) {
 }
 
 function rearView(renderer, scene, mirror) {
-  const camera = new T.PerspectiveCamera(11, 4, 0.1, 155)
+  const camera = new T.PerspectiveCamera(11, 4, 0.1, mirrorRange)
   const ctx = mirror.getContext('2d')
   const canvas = renderer.domElement
   return (run, shake) => {
@@ -98,7 +98,6 @@ export function world(canvas, walls, mirror) {
   const drawMirror = rearView(renderer, scene, mirror)
   const follower = fleet.moving('sedan', true)
   const followerReach = playerHalfLength + vehicleSizes[follower.name].length / 2
-  follower.rotation.y = Math.PI
   const cars = Array.from({ length: maxTraffic }, () => new T.Group())
   const positionStreet = streets(scene, walls, fleet)
   const people = Array.from({ length: maxPedestrians }, (_, i) => pedestrian(i))
@@ -147,7 +146,8 @@ export function world(canvas, walls, mirror) {
       )
       positionStreet(run)
       shadows.count = 0
-      positionCar(follower, follower.name, run.x, run.z - run.rearGap - followerReach)
+      follower.rotation.y = Math.PI - Math.atan2(run.followerVx, followerSpeed)
+      positionCar(follower, follower.name, run.followerX, run.z - run.rearGap - followerReach)
       assignModels(cars, run.traffic)
       cars.forEach((mesh) => {
         const car = mesh.actor

@@ -8,7 +8,12 @@ export const signalInterval = 5
 export const maxTraffic = 12
 export const maxPedestrians = 10
 export const playerHalfLength = 1.85
-const hornGap = 38
+const playerHalfWidth = 0.87
+export const mirrorRange = 155
+export const followerSpeed = 60
+const hornGap = 190
+const swerveSpeed = 10
+const mergeGap = 6
 const gearRatios = [470, 278, 200, 125]
 export const lanes = [-5.55, -1.85, 1.85, 5.55]
 export const vehicleSizes = {
@@ -87,7 +92,7 @@ export function stepSnake(snake) {
 }
 
 export function newRun({ debug = false, random = Math.random } = {}) {
-  const followingDistance = 72 + random() * 24
+  const followingDistance = followerSpeed * (6 + random() * 2)
   return {
     x: lanes[2],
     z: 0,
@@ -110,6 +115,8 @@ export function newRun({ debug = false, random = Math.random } = {}) {
     trafficPlan: trafficPlan.map((lane) => ({ ...lane, next: lane.start + random() * 2 })),
     followingDistance,
     rearGap: followingDistance,
+    followerX: lanes[2],
+    followerVx: 0,
     honked: false,
   }
 }
@@ -142,7 +149,7 @@ function updateTraffic(run, dt, events) {
   for (let i = run.traffic.length - 1; i >= 0; i--) {
     const car = run.traffic[i]
     const { width, length } = vehicleSizes[car.model ?? 'sedan']
-    const clearance = width / 2 + 0.87
+    const clearance = width / 2 + playerHalfWidth
     const reach = length / 2 + playerHalfLength
     if (car.velocity < 0 || car.z > run.z - reach) car.z += car.velocity * dt
     const dx = run.x - car.x
@@ -161,11 +168,21 @@ function updateTraffic(run, dt, events) {
 }
 
 function updateFollower(run, dt, events) {
-  run.rearGap = Math.min(run.followingDistance, run.rearGap + (run.speed - 12) * dt)
+  const dx = run.x - run.followerX
+  const closingSpeed = followerSpeed * (1 - run.speed / 12)
+  const swerveGap = Math.max(mergeGap, closingSpeed * (0.45 + Math.abs(dx) / swerveSpeed))
+  const targetVx = run.rearGap <= swerveGap ? Math.max(-swerveSpeed, Math.min(swerveSpeed, dx * 6)) : 0
+  run.followerVx += (targetVx - run.followerVx) * (1 - Math.exp(-14 * dt))
+  run.followerX += run.followerVx * dt
+
+  const aligned = Math.abs(run.x - run.followerX) < vehicleSizes.sedan.width / 2 + playerHalfWidth
+  if (aligned || run.rearGap > mergeGap || closingSpeed < 0) {
+    run.rearGap = Math.min(run.followingDistance, run.rearGap - closingSpeed * dt)
+  }
   if (!run.honked && run.rearGap <= hornGap) {
     run.honked = true
     events.horn?.()
-  } else if (run.rearGap > hornGap + 5) {
+  } else if (run.rearGap > hornGap + 15) {
     run.honked = false
   }
   return run.rearGap <= 0
