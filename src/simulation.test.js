@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { newSnake, newRun, update, turn, stepSnake, directions, lanes, mirrorRange, rankScores } from './simulation.js'
+import { newSnake, newRun, update, turn, stepSnake, directions, lanes, crosswalk, mirrorRange, rankScores } from './simulation.js'
 
 function drive(run, seconds, held = [], onStep = () => {}, onTick = () => {}) {
   const keys = new Set(held)
@@ -36,20 +36,26 @@ function play(run, seconds, onStep) {
   })
 }
 
-test('the opening allows multiple Snake points before anyone crosses', () => {
-  const run = newRun()
-  const start = run.pedestrians.map((person) => person.x)
-  assert.equal(play(run, 12), undefined)
-  assert.equal(run.snake.score, 2)
-  assert.deepEqual(run.pedestrians.map((person) => person.x), start)
-  assert.equal(run.traffic.length, 0)
-  assert.equal(run.kills, 0)
+test('pedestrians start crossing at the first crosswalk within half a second, even with the brake held', () => {
+  for (const roll of [0.2, 0.9]) {
+    for (const held of [[], ['Space']]) {
+      const run = newRun({ random: () => roll })
+      drive(run, roll * 0.5 - 0.05, held)
+      assert.equal(run.pedestrians.length, 0)
+      drive(run, 0.1, held)
+      assert.equal(run.pedestrians.length, 2)
+      assert.ok(run.pedestrians.every((person) => Math.abs(person.z - crosswalk) < 1))
+      drive(run, 2.5 + roll * 1.5 - 0.1, held)
+      assert.equal(run.pedestrians.length, 2)
+      drive(run, 0.1, held)
+      assert.equal(run.pedestrians.length, 4)
+    }
+  }
 })
 
-test('Snake can still end a run during the clear stretch', () => {
+test('Snake can still end a run before traffic arrives', () => {
   const run = newRun()
   assert.equal(drive(run, 6), 'snake')
-  assert.equal(run.kills, 0)
   assert.equal(run.snake.score, 1)
 })
 
@@ -61,14 +67,13 @@ test('debug runs keep driving without Snake ticks or losses', () => {
 })
 
 test('pedestrians count once per hit before traffic appears', () => {
-  const run = newRun({ random: () => 0.5 })
-  assert.equal(play(run, 18, (i, keys) => {
-    if (i === 13.5 * 120) keys.add('KeyS')
-    if (i === 14.75 * 120) keys.delete('KeyS')
-  }), undefined)
+  const run = newRun({ random: () => 0.9 })
+  run.x = lanes[3]
+  assert.equal(play(run, 2.5), undefined)
   assert.equal(run.kills, 1)
   assert.equal(play(run, 5), undefined)
   assert.equal(run.kills, 2)
+  assert.equal(run.snake.score, 2)
   assert.equal(run.traffic.length, 0)
 })
 
@@ -116,16 +121,11 @@ test('upshifts drop revs under acceleration and braking returns the engine to id
   assert.equal(Math.round(run.rpm), 900)
 })
 
-test('braking cannot delay randomized crossings or traffic waves', () => {
+test('braking cannot delay randomized traffic waves', () => {
   for (const roll of [0, 0.9]) {
     const run = newRun({ debug: true, random: () => roll })
     drive(run, 4, ['Space'])
-    drive(run, 8 + roll * 2 - 0.05)
-    assert.equal(run.pedestrians.length, 0)
-    drive(run, 0.1)
-    assert.equal(run.pedestrians.length, 2)
-    assert.ok(run.z < 220)
-    drive(run, 10.9)
+    drive(run, 19 + roll * 2 - 0.05)
     assert.equal(run.traffic.length, 0)
     drive(run, 0.1)
     assert.equal(run.traffic.length, 1)
@@ -286,6 +286,7 @@ test('overtaken cars keep driving in the mirror and stop short when the player b
 
 test('pedestrians keep crossing in the mirror and hit pedestrians land and stay put', () => {
   const run = newRun({ debug: true })
+  run.nextCrossing = Infinity
   run.speed = 20
   const walker = { x: -6, z: 0, velocity: 1.5, hit: 0 }
   const struck = { x: run.x, z: 1, velocity: -1.5, hit: 0 }

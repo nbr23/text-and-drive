@@ -114,7 +114,7 @@ export function newRun({ debug = false, random = Math.random } = {}) {
     vehiclePool: [],
     pedestrians: [],
     random,
-    nextCrossing: 12 + random() * 2,
+    nextCrossing: random() * 0.5,
     trafficPlan: trafficPlan.map((lane) => ({ ...lane, next: lane.start + random() * 2 })),
     followingDistance,
     rearGap: followingDistance,
@@ -202,7 +202,8 @@ function spawnCrossing(run) {
   run.nextCrossing += 2.5 + run.random() * 1.5
   if (run.pedestrians.length + 2 > maxPedestrians) return
   if (run.pedestrians.filter((person) => person.z >= run.z).length + 2 > maxPedestriansAhead) return
-  let z = Math.ceil((run.z + 65 - crosswalk) / blockLength) * blockLength + crosswalk
+  const lead = Math.min(65, run.speed * 2)
+  let z = Math.ceil((run.z + lead - crosswalk) / blockLength) * blockLength + crosswalk
   while (run.pedestrians.some((person) => Math.abs(person.z - z) < 2)) z += blockLength
   for (const side of [1, -1]) {
     run.pedestrians.push({
