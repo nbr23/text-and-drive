@@ -182,10 +182,11 @@ async function game() {
       enter('over')
       $('h2').textContent = crash ? 'You died!!!' : 'You lost at Snake!!'
       lastPunchline = debug ? `Drove ${meters} m.` : punchline(run.kills, run.snake.score, lastPunchline)
-      const tally = `${run.kills ? 'Also, you' : 'You'} killed ${run.kills} pedestrian${run.kills === 1 ? '' : 's'}.`
-      $('#outcome p').textContent = run.rearGap <= 0
-        ? 'You got rear-ended. They were playing Snake too. ' + tally
+      const tally = run.kills ? `Also, you killed ${run.kills} pedestrian${run.kills === 1 ? '' : 's'}.` : ''
+      const outcome = run.rearGap <= 0
+        ? `You got rear-ended. They were playing Snake too. ${tally}`
         : `${tally} ${lastPunchline}`
+      $('#outcome p').textContent = outcome.trim()
     }, 760)
   }
   const events = {
