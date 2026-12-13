@@ -119,7 +119,7 @@ async function game() {
   const scene = world($('#world'), walls, billboards, $('#mirror canvas'))
   const dash = dashboard($('#dash'), dashImage, roadUnits)
   const glass = windshield($('#glass'))
-  const drawPhone = phone($('#phone'), phoneImage)
+  const handset = phone($('#phone'), phoneImage)
   const audio = audioSystem(remarks.flatMap(([, ...clips]) => clips))
   const keys = new Set()
   const debug = new URLSearchParams(location.search).has('debug')
@@ -142,6 +142,7 @@ async function game() {
   function enter(next) {
     mode = document.body.dataset.mode = next
     keys.clear()
+    handset.reset()
     $('#remark').textContent = ''
     $('#start span').textContent = next === 'paused' ? 'Resume' : 'Try again'
     if (next !== 'running') audio.throttle(null)
@@ -157,7 +158,7 @@ async function game() {
       driverVoice = Math.floor(Math.random() * driverVoiceCount)
       shake = remarkUntil = 0
       glass.clear()
-      drawPhone(run.snake)
+      handset.screen(run.snake)
       audio.tone(180, 520, 0.36, 0.12)
     }
     enter('running')
@@ -182,7 +183,7 @@ async function game() {
     } else {
       audio.tone(790, 80, 0.83, 0.29)
       for (let i = 0; i < 8; i++) {
-        setTimeout(() => drawPhone(i % 2 ? run.snake : null), i * 65)
+        setTimeout(() => handset.screen(i % 2 ? run.snake : null), i * 65)
       }
     }
     const meters = Math.floor(run.z)
@@ -228,7 +229,7 @@ async function game() {
       glass.blood(800 + (person.x - run.x) * 335, 385, 0.98, run.time)
     },
     tick(ate) {
-      drawPhone(run.snake)
+      handset.screen(run.snake)
       if (ate) audio.tone(720, 1330, 0.18, 0.17)
     },
   }
@@ -262,7 +263,10 @@ async function game() {
           break
         }
       }
-      if (mode === 'running') audio.throttle(run)
+      if (mode === 'running') {
+        handset.animate(delta)
+        audio.throttle(run)
+      }
     }
     if (mode === 'running' || mode === 'impact') {
       shake *= Math.exp(-delta * 6)
@@ -296,7 +300,11 @@ async function game() {
     if (e.code === 'Enter' || (mode !== 'running' && e.code === 'Space')) return start()
     if (mode !== 'running') return
     keys.add(e.code)
-    if (run.snake && directions[e.code]) turn(run.snake, directions[e.code])
+    const direction = directions[e.code]
+    if (run.snake && direction) {
+      handset.press(direction)
+      turn(run.snake, direction)
+    }
   })
   window.addEventListener('keyup', (e) => keys.delete(e.code))
   window.addEventListener('blur', () => {
@@ -306,7 +314,7 @@ async function game() {
     scene.resize()
     render()
   })
-  drawPhone(run.snake)
+  handset.screen(run.snake)
   render()
   document.body.dataset.mode = mode
   requestAnimationFrame(frame)

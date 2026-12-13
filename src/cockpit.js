@@ -1,3 +1,4 @@
+import { MathUtils, Vector2 } from 'three'
 import { columns, rows } from './simulation.js'
 import { surface } from './street.js'
 
@@ -77,6 +78,53 @@ export function dashboard(canvas, image, { speedUnit, speedFactor, speedMax, odo
   }
 }
 
+function keypad(phone) {
+  const pad = surface(660, 440)
+  pad.translate(-300, -630)
+  pad.save()
+  pad.translate(922, 0)
+  pad.scale(-1, 1)
+  pad.drawImage(phone, 0, 0)
+  pad.restore()
+  pad.font = 'bold 45px sans-serif'
+  pad.fillStyle = '#b5ce2d'
+  pad.textAlign = 'center'
+  for (const [digit, y] of [['3', 896], ['6', 982]]) {
+    pad.drawImage(phone, 422, 876, 20, 42, 583, y - 23, 44, 46)
+    pad.fillText(digit, 605, y + 16)
+  }
+  pad.drawImage(phone, 690, 1035, 170, 150, 696, 840, 156, 167)
+  pad.globalCompositeOperation = 'destination-in'
+  pad.filter = 'blur(8px)'
+  pad.fill(new Path2D('M484 774 H705 V850 H837 V993 H703 V1018 H484 Z'))
+  pad.filter = 'none'
+  pad.globalCompositeOperation = 'destination-over'
+  pad.drawImage(phone, 0, 0)
+  return pad.canvas
+}
+
+function thumbSprite(phone) {
+  const thumb = surface(480, 320)
+  thumb.translate(-440, -744)
+  const outline = new Path2D(
+    'M495 908 Q495 874 522 857 L652 790 Q672 779 699 788 L823 834 Q915 852 915 931 Q835 993 785 991 Q716 989 685 954 Q658 975 559 969 Q499 966 495 908 Z',
+  )
+  thumb.save()
+  thumb.shadowColor = '#070200db'
+  thumb.shadowOffsetY = 16
+  thumb.shadowBlur = 30
+  thumb.fillStyle = thumb.createPattern(phone, 'no-repeat')
+  thumb.fill(outline)
+  thumb.restore()
+  const blend = thumb.createLinearGradient(752, 933, 861, 957)
+  blend.addColorStop(0, '#fff')
+  blend.addColorStop(1, '#fff0')
+  thumb.globalCompositeOperation = 'destination-in'
+  thumb.fillStyle = blend
+  thumb.fillRect(440, 744, 480, 320)
+  return thumb.canvas
+}
+
 export function phone(canvas, image) {
   canvas.width = image.naturalWidth
   canvas.height = image.naturalHeight
@@ -84,12 +132,59 @@ export function phone(canvas, image) {
   ctx.filter = 'saturate(0.82) brightness(0.9)'
   ctx.drawImage(image, 0, 0)
   ctx.filter = 'none'
-  ctx.translate(228, 171)
-  ctx.scale(466 / 460, 455 / 448)
-  ctx.beginPath()
-  ctx.roundRect(0, 0, 460, 448, 7)
-  ctx.clip()
-  return (snake) => drawScreen(ctx, snake)
+  const pad = keypad(canvas)
+  const thumb = thumbSprite(canvas)
+  const hover = new Vector2(520, 744)
+  const tip = hover.clone()
+  const palm = new Vector2(850, 950)
+  const originalSpan = new Vector2(300, 60)
+  const span = new Vector2()
+  let tap
+  function screen(snake) {
+    ctx.save()
+    ctx.translate(228, 171)
+    ctx.scale(466 / 460, 455 / 448)
+    ctx.beginPath()
+    ctx.roundRect(0, 0, 460, 448, 7)
+    ctx.clip()
+    drawScreen(ctx, snake)
+    ctx.restore()
+  }
+  function press([dx, dy]) {
+    tap = { from: tip.clone(), to: new Vector2(500 + dx * 64, 748 + dy * 55), time: 0 }
+  }
+  function drawThumb() {
+    span.subVectors(palm, tip)
+    const reach = span.length() / originalSpan.length()
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(300, 630, pad.width, pad.height)
+    ctx.clip()
+    ctx.clearRect(300, 630, pad.width, pad.height)
+    ctx.drawImage(pad, 300, 630)
+    ctx.translate(tip.x, tip.y)
+    ctx.rotate(span.angle() - originalSpan.angle())
+    ctx.drawImage(thumb, 0, 0, 161, 320, -110, -146, 161, 320)
+    ctx.drawImage(thumb, 160, 0, 320, 320, 50, -146, 320 * reach, 320)
+    ctx.restore()
+  }
+  function reset() {
+    if (!tap) return
+    tap = null
+    tip.copy(hover)
+    drawThumb()
+  }
+  function animate(delta) {
+    if (!tap) return
+    tap.time += delta
+    const reach = MathUtils.smoothstep(tap.time, 0, 0.07)
+    const release = MathUtils.smoothstep(tap.time, 0.14, 0.26)
+    if (release === 1) return reset()
+    tip.lerpVectors(tap.from, tap.to, reach).lerp(hover, release)
+    drawThumb()
+  }
+  drawThumb()
+  return { screen, press, animate, reset }
 }
 
 function drawScreen(ctx, snake) {
