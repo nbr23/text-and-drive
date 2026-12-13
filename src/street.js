@@ -1,8 +1,7 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { blockLength, crosswalk, obstacles, poles, signalInterval, randomSource, vehicleSizes } from './simulation.js'
+import { blockLength, blocksBehind, crosswalk, obstacles, poles, signalInterval, randomSource, vehicleSizes } from './simulation.js'
 
-const blocksBehind = 2
 export const sectionCount = blocksBehind + 4
 
 export function surface(width, height) {

@@ -5,8 +5,6 @@ export const crosswalk = 13
 export const obstacles = [6, 25, 43, 64]
 export const poles = [9, 49]
 export const signalInterval = 5
-export const maxTraffic = 12
-export const maxPedestrians = 10
 export const playerHalfLength = 1.85
 const playerHalfWidth = 0.87
 export const mirrorRange = 155
@@ -16,6 +14,11 @@ const swerveSpeed = 10
 const mergeGap = 6
 const gearRatios = [470, 278, 200, 125]
 export const lanes = [-5.55, -1.85, 1.85, 5.55]
+const maxTrafficAhead = 12
+const maxPedestriansAhead = 10
+export const blocksBehind = Math.ceil(mirrorRange / blockLength)
+export const maxTraffic = maxTrafficAhead + blocksBehind * lanes.length
+export const maxPedestrians = maxPedestriansAhead + (blocksBehind + 1) * 2
 export const vehicleSizes = {
   sedan: { width: 1.84, length: 4.4 },
   convertible: { width: 1.84, length: 4.4 },
@@ -132,7 +135,7 @@ function takeDamage(run, events) {
 function nextVehicle(pool, random) {
   if (!pool.length) {
     pool.push('pickup', 'crewCab', 'boxTruck', 'semi', 'cityBus', 'schoolBus')
-    while (pool.length < maxTraffic) pool.push('sedan')
+    while (pool.length < maxTrafficAhead) pool.push('sedan')
     if (random() < 0.2) pool[pool.length - 1] = 'convertible'
   }
   return pool.splice(Math.floor(random() * pool.length), 1)[0]
@@ -143,7 +146,9 @@ function updateTraffic(run, dt, events) {
     if (run.time < lane.next) continue
     lane.next += (lane.velocity < 0 ? 4 : 7) + run.random() * 2
     const z = run.z + 130 + run.random() * 30
-    if (run.traffic.length >= maxTraffic || run.traffic.some((car) => car.x === lane.x && Math.abs(car.z - z) < 45)) continue
+    if (run.traffic.length >= maxTraffic) continue
+    if (run.traffic.filter((car) => car.z >= run.z).length >= maxTrafficAhead) continue
+    if (run.traffic.some((car) => car.x === lane.x && Math.abs(car.z - z) < 45)) continue
     run.traffic.push({ x: lane.x, z, velocity: lane.velocity, model: nextVehicle(run.vehiclePool, run.random) })
   }
   for (let i = run.traffic.length - 1; i >= 0; i--) {
@@ -151,7 +156,12 @@ function updateTraffic(run, dt, events) {
     const { width, length } = vehicleSizes[car.model ?? 'sedan']
     const clearance = width / 2 + playerHalfWidth
     const reach = length / 2 + playerHalfLength
-    if (car.velocity < 0 || car.z > run.z - reach) car.z += car.velocity * dt
+    const nextZ = car.z + car.velocity * dt
+    if (car.velocity > 0 && car.z <= run.z - reach) {
+      car.z = Math.max(car.z, Math.min(nextZ, run.z - reach - 2))
+    } else {
+      car.z = nextZ
+    }
     const dx = run.x - car.x
     const dz = Math.abs(car.z - run.z)
     if (dz < reach && Math.abs(dx) < clearance) {
@@ -162,7 +172,7 @@ function updateTraffic(run, dt, events) {
     } else if (dz >= reach || Math.abs(dx) > clearance + 0.31) {
       car.scraping = false
     }
-    if (car.z < run.z - 22 || car.z > run.z + 265) run.traffic.splice(i, 1)
+    if (car.z + length / 2 < run.z - mirrorRange || car.z > run.z + 265) run.traffic.splice(i, 1)
   }
   return false
 }
@@ -191,6 +201,7 @@ function updateFollower(run, dt, events) {
 function spawnCrossing(run) {
   run.nextCrossing += 2.5 + run.random() * 1.5
   if (run.pedestrians.length + 2 > maxPedestrians) return
+  if (run.pedestrians.filter((person) => person.z >= run.z).length + 2 > maxPedestriansAhead) return
   let z = Math.ceil((run.z + 65 - crosswalk) / blockLength) * blockLength + crosswalk
   while (run.pedestrians.some((person) => Math.abs(person.z - z) < 2)) z += blockLength
   for (const side of [1, -1]) {
@@ -274,21 +285,21 @@ export function update(run, keys, dt, events) {
   if (run.time >= run.nextCrossing) spawnCrossing(run)
   for (let i = run.pedestrians.length - 1; i >= 0; i--) {
     const person = run.pedestrians[i]
-    if (person.z < run.z - 20 && (!person.hit || person.hit > 1)) {
+    if (person.z < run.z - mirrorRange) {
       run.pedestrians.splice(i, 1)
       continue
     }
-    if (person.hit) {
-      person.hit += dt
-      continue
-    }
-    person.x += person.velocity * dt
-    if (Math.abs(person.x) > 9.8 && person.velocity * person.x > 0) person.velocity *= -1
-    if (run.speed > 0.5 && Math.abs(person.x - run.x) < 1.07 && Math.abs(person.z - run.z - 0.85) < 1.47) {
-      person.hit = dt
+    if (!person.hit) {
+      person.x += person.velocity * dt
+      if (Math.abs(person.x) > 9.8 && person.velocity * person.x > 0) person.velocity *= -1
+      if (run.speed <= 0.5 || Math.abs(person.x - run.x) >= 1.07 || Math.abs(person.z - run.z - 0.85) >= 1.47) continue
+      person.impactSpeed = run.speed * 0.68
       run.kills++
       events.hit(person)
     }
+    const flight = Math.min(dt, 1 - person.hit)
+    person.hit += flight
+    person.z += flight * person.impactSpeed
   }
   if (!run.snake) return
   run.snake.timer += dt

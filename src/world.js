@@ -168,21 +168,19 @@ export function world(canvas, walls, mirror) {
         }
         const t = person.hit,
           sign = Math.sign(person.velocity)
-        group.visible = person.z - run.z < 115 && t < 0.74
+        group.visible = person.z - run.z < 115
         if (!group.visible) return
-        shadow(person.x, person.z - 0.94, 0.38, 1.29)
+        const x = person.x - sign * t * 2
+        shadow(x, person.z - 0.94, 0.38, 1.29)
         const phase = (person.x * 5.1 + i) * sign
-        group.position.set(
-          person.x - sign * t * 2,
-          0.03 * Math.abs(Math.sin(phase)) + t * (8 - 8 * t),
-          -person.z - t * run.speed * 0.68,
-        )
-        group.rotation.set(t * 7, (sign * Math.PI) / 2, t * sign * 4)
+        const height = (1 - t) * (0.03 * Math.abs(Math.sin(phase)) + 8 * t) + 0.2 * t
+        group.position.set(x, height, -person.z)
+        group.rotation.set(t * 2.5 * Math.PI, (sign * Math.PI) / 2, 0)
         for (const { side, arm, leg, knee } of limbs) {
           const swing = Math.sin(phase) * side
-          arm.rotation.x = swing * 0.51 - 0.14 + t * 5
-          leg.rotation.x = -swing * 0.49 - 0.1 + t * side * 3
-          knee.rotation.x = Math.max(0, Math.cos(phase) * side) * 0.62 + 0.14
+          arm.rotation.x = (swing * 0.51 - 0.14 + t * 5) * (1 - t)
+          leg.rotation.x = (-swing * 0.49 - 0.1 + t * side * 3) * (1 - t)
+          knee.rotation.x = (Math.max(0, Math.cos(phase) * side) * 0.62 + 0.14) * (1 - t)
         }
       })
       shadows.instanceMatrix.needsUpdate = true

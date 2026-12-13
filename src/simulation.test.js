@@ -239,10 +239,69 @@ test('traffic draws a varied fleet and keeps each model until it leaves view', (
   assert.ok(fleet.filter((name) => name === 'convertible').length <= 1)
   drive(run, 0.5)
   assert.deepEqual(run.traffic.map((car) => car.model), models)
-  run.traffic[0].z = run.z - 23
+  run.traffic[0].z = run.z - mirrorRange - 8
   drive(run, 0.1)
   assert.equal(run.traffic.length, 0)
   assert.equal(run.vehiclePool.length, 11)
+})
+
+test('oncoming trucks stay in the mirror until the whole vehicle passes out of range', () => {
+  const run = movingCar()
+  const truck = { model: 'semi', x: lanes[0], z: run.z - mirrorRange + 2, velocity: -9 }
+  run.traffic.push(truck)
+  drive(run, 0.2)
+  assert.ok(run.z - truck.z > mirrorRange)
+  assert.deepEqual(run.traffic, [truck])
+  drive(run, 0.2)
+  assert.equal(run.traffic.length, 0)
+})
+
+test('traffic and pedestrians in the mirror leave room for new arrivals ahead', () => {
+  const run = newRun({ debug: true, random: () => 0.5 })
+  run.trafficPlan[0].next = 0
+  run.nextCrossing = 0
+  for (const x of lanes) {
+    for (const z of [-100, -50, 50]) run.traffic.push({ x, z, model: 'sedan', velocity: x < 0 ? -9 : 8 })
+  }
+  for (const z of [-100, -20, 60, 140, 220]) {
+    for (const x of [-5, 5]) run.pedestrians.push({ x, z, velocity: 1.5, hit: 0 })
+  }
+  drive(run, 0.1)
+  assert.equal(run.traffic.length, 13)
+  assert.equal(run.pedestrians.length, 12)
+})
+
+test('overtaken cars keep driving in the mirror and stop short when the player brakes', () => {
+  const run = newRun({ debug: true })
+  run.speed = 20
+  const car = { model: 'sedan', x: run.x, z: -6, velocity: 11 }
+  run.traffic.push(car)
+  drive(run, 2)
+  assert.ok(run.z - car.z > 22)
+  assert.ok(Math.abs(car.z - 16) < 0.01)
+  assert.equal(drive(run, 5, ['Space']), undefined)
+  assert.deepEqual(run.traffic, [car])
+  assert.ok(run.z - car.z > 4 && run.z - car.z < 10)
+})
+
+test('pedestrians keep crossing in the mirror and hit pedestrians land and stay put', () => {
+  const run = newRun({ debug: true })
+  run.speed = 20
+  const walker = { x: -6, z: 0, velocity: 1.5, hit: 0 }
+  const struck = { x: run.x, z: 1, velocity: -1.5, hit: 0 }
+  run.pedestrians.push(walker, struck)
+  drive(run, 2)
+  const landing = struck.z
+  assert.ok(landing > 1)
+  drive(run, 4)
+  assert.deepEqual(run.pedestrians, [walker, struck])
+  assert.ok(Math.abs(walker.x - 3) < 0.01)
+  assert.equal(struck.z, landing)
+  assert.equal(run.kills, 1)
+  drive(run, 1)
+  assert.deepEqual(run.pedestrians, [struck])
+  drive(run, 1)
+  assert.equal(run.pedestrians.length, 0)
 })
 
 test('truck length and bus width affect rear impacts and sideswipes', () => {
