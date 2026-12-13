@@ -1,7 +1,7 @@
 import { columns, rows } from './simulation.js'
 import { surface } from './street.js'
 
-function dial(ctx, center, max, value, step, labels) {
+function dial(ctx, center, max, value, step, unit, odometer) {
   ctx.save()
   ctx.translate(center, 395)
   const fill = ctx.createRadialGradient(0, 35, 15, 0, 0, 121)
@@ -18,22 +18,22 @@ function dial(ctx, center, max, value, step, labels) {
   const angle = (v) => (v / max) * 4.24 + 2.59
   for (let i = 0; i <= max; i += step) {
     const a = angle(i)
-    const major = i % (labels ? 20 : 1) === 0
+    const major = i % (odometer ? 20 : 1) === 0
     ctx.save()
     ctx.rotate(a)
-    if (!labels && i >= 6) ctx.fillStyle = '#ff3818'
+    if (!odometer && i >= 6) ctx.fillStyle = '#ff3818'
     ctx.fillRect(103, major ? -2 : -1, major ? 13 : 8, major ? 4 : 2)
     ctx.restore()
     if (major) ctx.fillText(String(i), Math.cos(a) * 84, Math.sin(a) * 84)
   }
   ctx.font = '18px barlow-condensed'
-  ctx.fillText(labels ? 'km/h' : 'x1000 r/min', 0, 44)
-  if (labels) {
+  ctx.fillText(unit, 0, 44)
+  if (odometer) {
     ctx.fillStyle = '#080606'
     ctx.fillRect(-47, 61, 94, 23)
     ctx.fillStyle = '#ffb456'
     ctx.font = '17px monospace'
-    ctx.fillText(labels, 0, 74)
+    ctx.fillText(odometer, 0, 74)
   }
   ctx.rotate(angle(value))
   ctx.shadowBlur = 9
@@ -51,7 +51,7 @@ function dial(ctx, center, max, value, step, labels) {
   ctx.restore()
 }
 
-export function dashboard(canvas, image) {
+export function dashboard(canvas, image, { speedUnit, speedFactor, speedMax, odometerDivisor }) {
   canvas.width = image.width
   canvas.height = image.height
   const ctx = canvas.getContext('2d')
@@ -61,8 +61,9 @@ export function dashboard(canvas, image) {
   return (run, shake) => {
     ctx.clearRect(0, 0, canvas.width, canvas.height)
     ctx.drawImage(image, 0, 0)
-    dial(ctx, 766, 8, run.rpm / 1000, 0.25, null)
-    dial(ctx, 1019, 220, run.speed * 3.6, 4, String(183726 + Math.floor(run.z / 1000)))
+    dial(ctx, 766, 8, run.rpm / 1000, 0.25, 'x1000 r/min')
+    const odometer = String(183726 + Math.floor(run.z / odometerDivisor))
+    dial(ctx, 1019, speedMax, run.speed * speedFactor, 4, speedUnit, odometer)
     if (Math.abs(run.steer) > 0.01) {
       ctx.save()
       ctx.translate(884, 655)

@@ -25,6 +25,13 @@ import { audioSystem } from './audio.js'
 import { world } from './world.js'
 
 const $ = (selector) => document.querySelector(selector)
+const roadRegion = new Intl.Locale(navigator.language).region
+const useMiles = roadRegion === 'US' || roadRegion === 'GB'
+const metersPerMile = 1609.344
+const roadUnits = useMiles
+  ? { speedUnit: 'mph', speedFactor: 3600 / metersPerMile, speedMax: 140, odometerDivisor: metersPerMile }
+  : { speedUnit: 'km/h', speedFactor: 3.6, speedMax: 220, odometerDivisor: 1000 }
+const distanceUnit = useMiles ? 'mi' : 'm'
 const driverVoiceCount = 2
 const remarks = [
   ['Oopsie!', oopsie, oopsieFemale],
@@ -65,6 +72,10 @@ function punchline(kills, score, previous) {
 
 const scoresKey = 'text-and-drive.scores'
 
+function formatDistance(meters) {
+  return useMiles ? (meters / metersPerMile).toFixed(3) : String(meters)
+}
+
 function loadScores() {
   try {
     const scores = JSON.parse(localStorage.getItem(scoresKey) || '[]')
@@ -90,7 +101,7 @@ function showScores(scores, current) {
     }
     row.insertCell().textContent = score.snake
     row.insertCell().textContent = score.kills
-    row.insertCell().textContent = score.meters
+    row.insertCell().textContent = formatDistance(score.meters)
   })
 }
 
@@ -106,12 +117,15 @@ async function game() {
     document.fonts.load('94px anton'),
   ])
   const scene = world($('#world'), walls, billboards, $('#mirror canvas'))
-  const dash = dashboard($('#dash'), dashImage)
+  const dash = dashboard($('#dash'), dashImage, roadUnits)
   const glass = windshield($('#glass'))
   const drawPhone = phone($('#phone'), phoneImage)
   const audio = audioSystem(remarks.flatMap(([, ...clips]) => clips))
   const keys = new Set()
   const debug = new URLSearchParams(location.search).has('debug')
+  $('#speed-unit').textContent = roadUnits.speedUnit.toUpperCase()
+  $('#distance-unit').textContent = distanceUnit.toUpperCase()
+  $('#score-distance-unit').textContent = useMiles ? 'Miles' : 'Meters'
   if (debug) {
     $('#snakeKeys').textContent = 'Debug (Snake off)'
     $('#scores').hidden = true
@@ -183,7 +197,9 @@ async function game() {
     setTimeout(() => {
       enter('over')
       $('h2').textContent = crash ? 'You died!!!' : 'You lost at Snake!!'
-      lastPunchline = debug ? `Drove ${meters} m.` : punchline(run.kills, run.snake.score, lastPunchline)
+      lastPunchline = debug
+        ? `Drove ${formatDistance(meters)} ${distanceUnit}.`
+        : punchline(run.kills, run.snake.score, lastPunchline)
       const tally = run.kills ? `Also, you killed ${run.kills} pedestrian${run.kills === 1 ? '' : 's'}.` : ''
       const outcome = run.rearGap <= 0
         ? `You got rear-ended. They were playing Snake too. ${tally}`
@@ -224,8 +240,9 @@ async function game() {
     $('#sky').style.transform = `translateX(${-run.steer * 5}%)`
     $('#phone').style.transform =
       `rotate(${8 - run.steer * 3 + bounce * 36}deg) translateY(${Math.sin(run.time * 3) * 0.4 + bounce * 35}%)`
-    $('#speed').textContent = Math.round(run.speed * 3.6)
-    $('#distance').textContent = String(Math.floor(run.z)).padStart(5, '0')
+    $('#speed').textContent = Math.round(run.speed * roadUnits.speedFactor)
+    const distance = formatDistance(Math.floor(run.z))
+    $('#distance').textContent = useMiles ? distance : distance.padStart(5, '0')
     $('#count').textContent = run.kills
     if ($('#integrity').value !== run.health) {
       $('#integrity').value = run.health
