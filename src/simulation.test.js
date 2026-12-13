@@ -136,6 +136,37 @@ test('braking cannot delay randomized traffic waves', () => {
   }
 })
 
+test('oncoming cars keep spawning on schedule while the player is stopped', () => {
+  const run = newRun({ debug: true, random: () => 0 })
+  drive(run, 20)
+  assert.equal(drive(run, 3.1, ['Space']), undefined)
+  assert.equal(run.speed, 0)
+  assert.equal(run.traffic.length, 1)
+  const stoppedAt = run.z
+  drive(run, 3.8, ['Space'])
+  assert.equal(run.traffic.length, 1)
+  assert.equal(drive(run, 0.2, ['Space']), undefined)
+  assert.equal(run.z, stoppedAt)
+  assert.equal(run.traffic.length, 2)
+  const [first, second] = run.traffic
+  assert.equal(first.x, second.x)
+  assert.ok(second.z - first.z >= 45)
+})
+
+test('a full lane admits a pending car as soon as a gap opens', () => {
+  const run = newRun({ debug: true, random: () => 0 })
+  const lane = run.trafficPlan.find((lane) => lane.x === run.x)
+  lane.next = 0
+  for (const z of [220, 130, 175]) {
+    run.traffic.push({ x: lane.x, z, velocity: lane.velocity, model: 'sedan' })
+  }
+  drive(run, 5.5, ['Space'])
+  assert.equal(run.traffic.length, 3)
+  assert.equal(drive(run, 0.2, ['Space']), undefined)
+  assert.equal(run.traffic.length, 3)
+  assert.ok(run.traffic.at(-1).z < 131)
+})
+
 test('the follower appears late and holds its lane until the final second', () => {
   const run = newRun({ debug: true, random: () => 0 })
   const startX = run.x

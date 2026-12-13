@@ -15,6 +15,8 @@ const mergeGap = 6
 const gearRatios = [470, 278, 200, 125]
 export const lanes = [-5.55, -1.85, 1.85, 5.55]
 const maxTrafficAhead = 12
+const trafficRange = 265
+const trafficGap = 45
 const maxPedestriansAhead = 10
 export const blocksBehind = Math.ceil(mirrorRange / blockLength)
 export const maxTraffic = maxTrafficAhead + blocksBehind * lanes.length
@@ -144,11 +146,15 @@ function nextVehicle(pool, random) {
 function updateTraffic(run, dt, events) {
   for (const lane of run.trafficPlan) {
     if (run.time < lane.next) continue
-    lane.next += (lane.velocity < 0 ? 4 : 7) + run.random() * 2
-    const z = run.z + 130 + run.random() * 30
     if (run.traffic.length >= maxTraffic) continue
     if (run.traffic.filter((car) => car.z >= run.z).length >= maxTrafficAhead) continue
-    if (run.traffic.some((car) => car.x === lane.x && Math.abs(car.z - z) < 45)) continue
+    let z = run.z + 130 + run.random() * 30
+    const cars = run.traffic.filter((car) => car.x === lane.x).sort((a, b) => a.z - b.z)
+    for (const car of cars) {
+      if (Math.abs(car.z - z) < trafficGap) z = car.z + trafficGap
+    }
+    if (z + lane.velocity * dt > run.z + trafficRange) continue
+    lane.next = run.time + (lane.velocity < 0 ? 4 : 7) + run.random() * 2
     run.traffic.push({ x: lane.x, z, velocity: lane.velocity, model: nextVehicle(run.vehiclePool, run.random) })
   }
   for (let i = run.traffic.length - 1; i >= 0; i--) {
@@ -172,7 +178,7 @@ function updateTraffic(run, dt, events) {
     } else if (dz >= reach || Math.abs(dx) > clearance + 0.31) {
       car.scraping = false
     }
-    if (car.z + length / 2 < run.z - mirrorRange || car.z > run.z + 265) run.traffic.splice(i, 1)
+    if (car.z + length / 2 < run.z - mirrorRange || car.z > run.z + trafficRange) run.traffic.splice(i, 1)
   }
   return false
 }
