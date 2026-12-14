@@ -100,6 +100,7 @@ async function game() {
       "Oh yeah, let's play a game about playing a game on your phone while driving. From your phone. While maybe driving."
     return
   }
+  $('#status').textContent = 'Loading…'
   const [dashImage, walls, phoneImage, billboards] = await Promise.all([
     load(dashURL),
     load(wallsURL),

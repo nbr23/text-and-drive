@@ -14,3 +14,4 @@ RUN npm run build
 
 FROM nginx:stable-alpine
 COPY --from=build /app/index.html /usr/share/nginx/html/index.html
+COPY assets/preview.jpg /usr/share/nginx/html/preview.jpg

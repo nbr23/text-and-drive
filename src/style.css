@@ -16,17 +16,26 @@ body {
 [data-mode='loading'] main {
   visibility: hidden;
 }
-#status {
+#loading {
   display: none;
 }
-[data-mode='loading'] #status {
+[data-mode='loading'] #loading {
   position: absolute;
   inset: 0;
   display: grid;
   place-items: center;
-  padding: 2em;
+  overflow: auto;
+  padding: 1.5em;
   text-align: center;
   font-size: clamp(20px, 2 * var(--u), 36px);
+}
+#loading > div {
+  max-width: 28em;
+}
+#loading strong {
+  font: 400 2em/1.2 anton, sans-serif;
+  color: var(--hot);
+  text-transform: uppercase;
 }
 main {
   background: #ffa676;
