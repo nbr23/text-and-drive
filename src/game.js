@@ -11,6 +11,7 @@ import didntSeeYouThere from '../assets/remarks/didnt-see-you-there.wav'
 import bitBusyHere from '../assets/remarks/bit-busy-here.wav'
 import jailwalker from '../assets/remarks/jailwalker.wav'
 import jaywalker from '../assets/remarks/jaywalker.wav'
+import recklessWalking from '../assets/remarks/reckless-walking.wav'
 import oopsieFemale from '../assets/remarks/female/oopsie.wav'
 import watchOutFemale from '../assets/remarks/female/watch-out.wav'
 import myBadFemale from '../assets/remarks/female/my-bad.wav'
@@ -19,6 +20,7 @@ import didntSeeYouThereFemale from '../assets/remarks/female/didnt-see-you-there
 import bitBusyHereFemale from '../assets/remarks/female/bit-busy-here.wav'
 import jailwalkerFemale from '../assets/remarks/female/jailwalker.wav'
 import jaywalkerFemale from '../assets/remarks/female/jaywalker.wav'
+import recklessWalkingFemale from '../assets/remarks/female/reckless-walking.wav'
 import { newRun, update, turn, directions, rankScores } from './simulation.js'
 import { dashboard, phone, windshield } from './cockpit.js'
 import { audioSystem } from './audio.js'
@@ -42,6 +44,7 @@ const remarks = [
   ['Bit busy here!', bitBusyHere, bitBusyHereFemale],
   ['Jailwalker!', jailwalker, jailwalkerFemale],
   ['Hey… jaywalker!', jaywalker, jaywalkerFemale],
+  ['That\'s called reckless walking!', recklessWalking, recklessWalkingFemale],
 ]
 
 async function load(url, image = new Image()) {
@@ -53,9 +56,9 @@ async function load(url, image = new Image()) {
 function punchline(crash, { kills, rearGap }) {
   if (rearGap <= 0) return 'You got rear-ended. That bastard was probably texting...'
   if (!crash) return kills ? 'Whatever, it\'s just a stupid game.' : 'Were you even paying attention?'
-  if (kills === 1) return 'Before you got to sue that one wreckless jaywalker.'
+  if (kills === 1) return 'Before you got to sue that one reckless jaywalker.'
   return kills
-    ? `Before you got to sue those ${kills} wreckless jaywalkers.`
+    ? `Before you got to sue those ${kills} reckless jaywalkers.`
     : 'You will totally be remembered for your fantastic Snake score.'
 }
 
