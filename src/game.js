@@ -99,8 +99,7 @@ function showScores(scores, current) {
 
 async function game() {
   if (navigator.userAgentData?.mobile ?? /iPhone|iPod|Android.*Mobile|Windows Phone/i.test(navigator.userAgent)) {
-    $('#status').textContent =
-      "Oh yeah, let's play a game about playing a game on your phone while driving. From your phone. While maybe driving."
+    $('#coming-soon').hidden = false
     return
   }
   $('#status').textContent = 'Loading…'
