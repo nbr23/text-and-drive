@@ -41,12 +41,18 @@ export const vehicleSizes = {
 }
 const spawnClearance = Math.max(...Object.values(vehicleSizes).map((size) => size.length)) / 2 + crossingStopGap
 const followerReach = playerHalfLength + vehicleSizes.sedan.length / 2
-const fullTrafficTime = 38
+const trafficStages = [
+  { start: 4, limit: 1, interval: 7 },
+  { start: 30, limit: 2, interval: 3 },
+  { start: 50, limit: 3, interval: 2 },
+  { start: 70, limit: 4, interval: 1 },
+  { start: 90, limit: maxTrafficAhead, interval: 0 },
+]
 const trafficPlan = [
-  { x: lanes[0], start: 8, velocity: -9 },
-  { x: lanes[2], start: 22, velocity: 8 },
+  { x: lanes[0], start: trafficStages[0].start, velocity: -9 },
+  { x: lanes[2], start: 16, velocity: 8 },
   { x: lanes[1], start: 31, velocity: -12 },
-  { x: lanes[3], start: fullTrafficTime, velocity: 11 },
+  { x: lanes[3], start: 38, velocity: 11 },
 ]
 export const directions = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowRight: [1, 0], ArrowLeft: [-1, 0] }
 
@@ -126,6 +132,7 @@ export function newRun({ debug = false, random = Math.random } = {}) {
     kills: 0,
     snake: debug ? null : newSnake(),
     traffic: [],
+    lastTrafficSpawn: -Infinity,
     vehiclePool: [],
     pedestrians: [],
     random,
@@ -193,11 +200,19 @@ function advanceTraffic(run, car, size, dt) {
   car.z += direction * Math.min(car.speed * dt, distance)
 }
 
-function updateTraffic(run, dt, events) {
-  for (const lane of run.trafficPlan) {
+function spawnTraffic(run, dt) {
+  const stage = trafficStages.findLast((stage) => run.time >= stage.start)
+  if (!stage || run.time - run.lastTrafficSpawn < stage.interval) return
+  for (const [index, lane] of run.trafficPlan.entries()) {
     if (run.time < lane.next) continue
-    if (run.traffic.length >= maxTraffic) continue
-    if (run.traffic.filter((car) => car.z >= run.z).length >= maxTrafficAhead) continue
+    if (run.traffic.length >= maxTraffic) return
+    const ahead = run.traffic.filter((car) => {
+      if (stage.limit === maxTrafficAhead) return car.z >= run.z
+      const size = vehicleSizes[car.model ?? 'sedan']
+      return car.z + size.length / 2 > run.z - playerHalfLength
+    })
+    if (ahead.length >= stage.limit) return
+    if (run.time < 60 && lane.velocity > 0 && ahead.some((car) => car.velocity > 0)) continue
     let z = run.z + 130 + run.random() * 30
     const obstacles = run.traffic.filter((car) => car.x === lane.x).map((car) => ({ z: car.z, gap: trafficGap }))
     for (const person of run.pedestrians) {
@@ -207,10 +222,19 @@ function updateTraffic(run, dt, events) {
       if (Math.abs(obstacle.z - z) < obstacle.gap) z = obstacle.z + obstacle.gap
     }
     if (z + lane.velocity * dt > run.z + forwardRange) continue
-    const extraDelay = Math.max(0, fullTrafficTime - run.time) / 5
-    lane.next = run.time + (lane.velocity < 0 ? 4 : 7) + extraDelay + run.random() * 2
+    lane.next = run.time + (lane.velocity < 0 ? 4 : 7) + run.random() * 2
     run.traffic.push({ x: lane.x, z, velocity: lane.velocity, model: nextVehicle(run.vehiclePool, run.random) })
+    run.lastTrafficSpawn = run.time
+    if (stage.interval) {
+      run.trafficPlan.splice(index, 1)
+      run.trafficPlan.push(lane)
+      return
+    }
   }
+}
+
+function updateTraffic(run, dt, events) {
+  spawnTraffic(run, dt)
   for (let i = run.traffic.length - 1; i >= 0; i--) {
     const car = run.traffic[i]
     const size = vehicleSizes[car.model ?? 'sedan']
