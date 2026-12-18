@@ -37,6 +37,60 @@ body {
   color: var(--hot);
   text-transform: uppercase;
 }
+#loader {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  margin: 1em auto 0.5em;
+}
+#loader[hidden] {
+  display: none;
+}
+#loader i {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  background: var(--hot);
+  animation: slither 1.6s infinite;
+}
+#loader i:nth-child(2) {
+  animation-delay: -0.1s;
+}
+#loader i:nth-child(3) {
+  animation-delay: -0.2s;
+}
+#loader i:nth-child(4) {
+  animation-delay: -0.3s;
+}
+#loader i:nth-child(5) {
+  animation-delay: -0.4s;
+}
+@keyframes slither {
+  0% {
+    translate: 0 0;
+    animation-timing-function: steps(4);
+  }
+  25% {
+    translate: 32px 0;
+    animation-timing-function: steps(4);
+  }
+  50% {
+    translate: 32px 32px;
+    animation-timing-function: steps(4);
+  }
+  75% {
+    translate: 0 32px;
+    animation-timing-function: steps(4);
+  }
+  100% {
+    translate: 0 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #loader i {
+    animation: none;
+  }
+}
 main {
   background: #ffa676;
   position: absolute;

@@ -47,6 +47,15 @@ const remarks = [
   ['That\'s called reckless walking!', recklessWalking, recklessWalkingFemale],
 ]
 
+const loadingLines = [
+  'Unbuckling seatbelt…',
+  'Disabling lane assist…',
+  'Typing “omw”…',
+  'Angling mirrors for selfies…',
+  'Ignoring the low fuel light…',
+  'Charging phone to 100%…',
+]
+
 async function load(url, image = new Image()) {
   image.src = url
   await image.decode()
@@ -100,9 +109,15 @@ function showScores(scores, current) {
 async function game() {
   if (navigator.userAgentData?.mobile ?? /iPhone|iPod|Android.*Mobile|Windows Phone/i.test(navigator.userAgent)) {
     $('#coming-soon').hidden = false
+    $('#loader').hidden = true
     return
   }
-  $('#status').textContent = 'Loading…'
+  let tease = Math.floor(Math.random() * loadingLines.length)
+  $('#status').textContent = loadingLines[tease]
+  const teaser = setInterval(() => {
+    tease = (tease + 1 + Math.floor(Math.random() * (loadingLines.length - 1))) % loadingLines.length
+    $('#status').textContent = loadingLines[tease]
+  }, 1100)
   const [dashImage, walls, phoneImage, billboards] = await Promise.all([
     load(dashURL),
     load(wallsURL),
@@ -112,7 +127,7 @@ async function game() {
     document.fonts.load('21px barlow-condensed'),
     document.fonts.load('40px silkscreen'),
     document.fonts.load('94px anton'),
-  ])
+  ]).finally(() => clearInterval(teaser))
   const scene = world($('#world'), walls, billboards, $('#mirror canvas'))
   const dash = dashboard($('#dash'), dashImage, roadUnits)
   const glass = windshield($('#glass'))
@@ -313,5 +328,6 @@ async function game() {
 
 game().catch((error) => {
   console.error(error)
+  $('#loader').hidden = true
   $('#status').textContent = 'Couldn’t start the game. Use a desktop browser with WebGL 2 enabled.'
 })
