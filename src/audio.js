@@ -26,6 +26,16 @@ export function audioSystem(remarkClips) {
   let context, master, noise, engine, road, voice
   const remarks = []
   let muted = false
+  const clips = remarkClips.map(async (clip) => {
+    try {
+      if (typeof clip !== 'string') return clip.slice().buffer
+      const response = await fetch(clip)
+      if (!response.ok) throw new Error(`HTTP ${response.status} loading ${clip}`)
+      return await response.arrayBuffer()
+    } catch (error) {
+      console.error('Could not load driver remark', error)
+    }
+  })
 
   function filteredSource(buffer, cutoff) {
     const source = context.createBufferSource()
@@ -61,8 +71,8 @@ export function audioSystem(remarkClips) {
       road = filteredSource(noise, 850)
       road.source.loop = true
       road.source.start()
-      remarkClips.forEach((clip, index) => {
-        context.decodeAudioData(clip.slice().buffer).then(
+      clips.forEach((clip, index) => {
+        clip.then((data) => data && context.decodeAudioData(data)).then(
           (buffer) => { remarks[index] = buffer },
           (error) => console.error('Could not decode driver remark', error),
         )

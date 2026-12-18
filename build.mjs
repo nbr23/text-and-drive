@@ -1,11 +1,20 @@
 import { build, context } from 'esbuild'
+import { execFile } from 'node:child_process'
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
+import { dirname, resolve } from 'node:path'
+import { promisify } from 'node:util'
 import sharp from 'sharp'
 
 const entryPoint = 'src/game.js'
 const stylesheet = 'src/style.css'
 const template = 'src/index.html'
+const run = promisify(execFile)
+
+function webp(path) {
+  return sharp(path).webp({ quality: 92 }).toBuffer()
+}
+
 const options = {
   entryPoints: [entryPoint],
   bundle: true,
@@ -18,10 +27,43 @@ const options = {
       name: 'images',
       setup(builder) {
         builder.onLoad({ filter: /\.png$/ }, async ({ path }) => ({
-          contents: await sharp(path).webp({ quality: 92 }).toBuffer(),
+          contents: await webp(path),
           loader: 'dataurl',
           watchFiles: [path],
         }))
+      },
+    },
+  ],
+}
+
+const webOptions = {
+  ...options,
+  outdir: 'dist',
+  entryNames: 'game',
+  assetNames: 'assets/[name]-[hash]',
+  plugins: [
+    {
+      name: 'web-assets',
+      setup(builder) {
+        builder.onResolve({ filter: /\.(png|wav)$/ }, ({ path, resolveDir }) => {
+          const source = resolve(resolveDir, path)
+          return {
+            path: source.replace(/\.png$/, '.webp').replace(/\.wav$/, '.ogg'),
+            namespace: 'web-assets',
+            pluginData: source,
+          }
+        })
+        builder.onLoad({ filter: /\.webp$/, namespace: 'web-assets' }, async ({ pluginData }) => ({
+          contents: await webp(pluginData),
+          loader: 'file',
+        }))
+        builder.onLoad({ filter: /\.ogg$/, namespace: 'web-assets' }, async ({ pluginData }) => {
+          const { stdout } = await run('ffmpeg', [
+            '-hide_banner', '-loglevel', 'error', '-i', pluginData,
+            '-c:a', 'libopus', '-b:a', '32k', '-fflags', '+bitexact', '-f', 'ogg', 'pipe:1',
+          ], { encoding: 'buffer' })
+          return { contents: stdout, loader: 'file' }
+        })
       },
     },
   ],
@@ -42,18 +84,21 @@ async function renderPage(result, reload = '', directory) {
   }
   const page = await readFile(template, 'utf8')
   const notices = '<script type="text/plain">' + licenses + '</script>'
-  const javascript = result.outputFiles[0].text
   if (directory) {
     await mkdir(directory, { recursive: true })
     await Promise.all([
       writeFile(`${directory}/style.css`, css),
-      writeFile(`${directory}/game.js`, javascript),
       copyFile('assets/preview.jpg', `${directory}/preview.jpg`),
+      ...result.outputFiles.map(async ({ path, contents }) => {
+        await mkdir(dirname(path), { recursive: true })
+        await writeFile(path, contents)
+      }),
     ])
     return page
       .replace('<style></style>', '<link rel="stylesheet" href="./style.css" />')
       .replace('<script></script>', () => notices + '<script src="./game.js"></script>')
   }
+  const javascript = result.outputFiles[0].text
   return page
     .replace('<style></style>', () => '<style>' + css + '</style>')
     .replace(
@@ -123,7 +168,7 @@ async function serve() {
 if (process.argv.includes('--dev')) {
   await serve()
 } else if (process.argv.includes('--web')) {
-  await writeFile('dist/index.html', await renderPage(await build(options), '', 'dist'))
+  await writeFile('dist/index.html', await renderPage(await build(webOptions), '', 'dist'))
 } else {
   await writeFile('index.html', await renderPage(await build(options)))
 }
