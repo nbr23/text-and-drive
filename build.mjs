@@ -39,6 +39,7 @@ const options = {
 const webOptions = {
   ...options,
   outdir: 'dist',
+  banner: { js: '/*! Third-party licenses: licenses.txt */' },
   entryNames: 'game',
   assetNames: 'assets/[name]-[hash]',
   plugins: [
@@ -83,11 +84,11 @@ async function renderPage(result, reload = '', directory) {
     licenses += '\n' + (await readFile(folder + '/LICENSE', 'utf8'))
   }
   const page = await readFile(template, 'utf8')
-  const notices = '<script type="text/plain">' + licenses + '</script>'
   if (directory) {
     await mkdir(directory, { recursive: true })
     await Promise.all([
       writeFile(`${directory}/style.css`, css),
+      writeFile(`${directory}/licenses.txt`, licenses),
       copyFile('assets/preview.jpg', `${directory}/preview.jpg`),
       ...result.outputFiles.map(async ({ path, contents }) => {
         await mkdir(dirname(path), { recursive: true })
@@ -96,8 +97,9 @@ async function renderPage(result, reload = '', directory) {
     ])
     return page
       .replace('<style></style>', '<link rel="stylesheet" href="./style.css" />')
-      .replace('<script></script>', () => notices + '<script src="./game.js"></script>')
+      .replace('<script></script>', '<script src="./game.js"></script>')
   }
+  const notices = '<script type="text/plain">' + licenses + '</script>'
   const javascript = result.outputFiles[0].text
   return page
     .replace('<style></style>', () => '<style>' + css + '</style>')
