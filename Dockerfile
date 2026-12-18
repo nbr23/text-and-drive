@@ -10,8 +10,7 @@ RUN npm test
 FROM test AS build
 COPY build.mjs ./
 COPY assets/ ./assets/
-RUN npm run build
+RUN npm run build:web
 
 FROM nginx:stable-alpine
-COPY --from=build /app/index.html /usr/share/nginx/html/index.html
-COPY assets/preview.jpg /usr/share/nginx/html/preview.jpg
+COPY --from=build /app/dist/ /usr/share/nginx/html/

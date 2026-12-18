@@ -1,5 +1,5 @@
 import { build, context } from 'esbuild'
-import { readFile, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import sharp from 'sharp'
 
@@ -27,7 +27,7 @@ const options = {
   ],
 }
 
-async function renderPage(result, reload = '') {
+async function renderPage(result, reload = '', directory) {
   let css = await readFile(stylesheet, 'utf8')
   let licenses = await readFile('node_modules/three/LICENSE', 'utf8')
   for (const [font, weight] of [
@@ -41,16 +41,28 @@ async function renderPage(result, reload = '') {
     licenses += '\n' + (await readFile(folder + '/LICENSE', 'utf8'))
   }
   const page = await readFile(template, 'utf8')
+  const notices = '<script type="text/plain">' + licenses + '</script>'
+  const javascript = result.outputFiles[0].text
+  if (directory) {
+    await mkdir(directory, { recursive: true })
+    await Promise.all([
+      writeFile(`${directory}/style.css`, css),
+      writeFile(`${directory}/game.js`, javascript),
+      copyFile('assets/preview.jpg', `${directory}/preview.jpg`),
+    ])
+    return page
+      .replace('<style></style>', '<link rel="stylesheet" href="./style.css" />')
+      .replace('<script></script>', () => notices + '<script src="./game.js"></script>')
+  }
   return page
     .replace('<style></style>', () => '<style>' + css + '</style>')
     .replace(
       '<script></script>',
       () =>
         reload +
-        '<script type="text/plain">' +
-        licenses +
-        '</script><script>' +
-        result.outputFiles[0].text +
+        notices +
+        '<script>' +
+        javascript +
         '</script>',
     )
 }
@@ -110,6 +122,8 @@ async function serve() {
 
 if (process.argv.includes('--dev')) {
   await serve()
+} else if (process.argv.includes('--web')) {
+  await writeFile('dist/index.html', await renderPage(await build(options), '', 'dist'))
 } else {
   await writeFile('index.html', await renderPage(await build(options)))
 }
