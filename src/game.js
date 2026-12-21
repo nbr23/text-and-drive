@@ -123,7 +123,9 @@ async function game() {
     load(wallsURL),
     load(phoneURL),
     load(billboardsURL),
-    load(skyURL, $('#sky')),
+    load(skyURL).then(() => {
+      $('#sky').style.backgroundImage = `url("${skyURL}")`
+    }),
     document.fonts.load('21px barlow-condensed'),
     document.fonts.load('40px silkscreen'),
     document.fonts.load('94px anton'),

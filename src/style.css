@@ -118,6 +118,7 @@ main > * {
   pointer-events: none;
 }
 #sky {
+  background-size: 100% 100%;
   filter: saturate(0.65);
   width: 128%;
   height: 56%;
