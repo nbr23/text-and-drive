@@ -206,6 +206,7 @@ async function game() {
     $('#replay').hidden = debug || !(next === 'over' || (next === 'paused' && session.replaying))
     $('#replay').textContent = next === 'paused' ? 'New run' : 'Watch replay'
     $('#replay-controls').hidden = !session.replaying || !['running', 'paused'].includes(next)
+    $('#pause').title = session.replaying ? 'Pause (Space or Esc)' : 'Pause (Esc)'
     $('#restart-replay').hidden = next === 'paused' && run.ticks === 0
     $('#replay-result').hidden = next !== 'over' || !session.replaying
     $('#share').hidden = true
@@ -427,12 +428,16 @@ async function game() {
   $('#pause').onclick = pause
   $('#start').onclick = () => start()
   $('#replay').onclick = () => start(mode === 'paused' ? recordRun(keys) : replayRun(session.recording))
+  $('main').addEventListener('click', (e) => {
+    if (session.replaying && e.detail) e.target.closest('nav button, #replay-controls button')?.blur()
+  })
   window.addEventListener('keydown', (e) => {
     if (e.target === $('#replay-link')) return
     if (e.metaKey || e.ctrlKey || e.altKey) return
     if (e.target.matches('button:focus-visible, a:focus-visible') && ['Space', 'Enter'].includes(e.code)) return
     if (directions[e.code] || e.code === 'Space') e.preventDefault()
     if (e.repeat) return
+    if (mode === 'running' && session.replaying && e.code === 'Space') return pause()
     if (e.code === 'Escape' || e.code === 'KeyP') return pause()
     if (e.code === 'KeyM') return mute()
     if (e.code === 'KeyF') return fullscreen()
