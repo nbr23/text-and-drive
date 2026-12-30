@@ -1,6 +1,10 @@
 const referenceRPM = 2400
 const masterVolume = 0.45
 
+function speedFactor(speed, start, full) {
+  return Math.min(1, Math.max(0, (speed - start) / (full - start)))
+}
+
 function engineBuffer(context, noise) {
   const buffer = context.createBuffer(1, noise.length, context.sampleRate)
   const samples = buffer.getChannelData(0)
@@ -23,7 +27,7 @@ function engineBuffer(context, noise) {
 }
 
 export function audioSystem(remarkClips) {
-  let context, master, noise, engine, road, voice
+  let context, master, noise, engine, road, tires, voice
   const remarks = []
   let muted = false
   const clips = remarkClips.map(async (clip) => {
@@ -48,6 +52,20 @@ export function audioSystem(remarkClips) {
     return { source, cutoff: filter.frequency, gain: volume.gain }
   }
 
+  function tireScreech(source) {
+    const volume = context.createGain()
+    volume.gain.value = 0
+    volume.connect(master)
+    const bands = [[1, 32], [1.09, 55], [2.03, 120]].map(([ratio, resonance]) => {
+      const filter = context.createBiquadFilter()
+      filter.type = 'bandpass'
+      filter.Q.value = resonance
+      source.connect(filter).connect(volume)
+      return { frequency: filter.frequency, ratio }
+    })
+    return { bands, gain: volume.gain }
+  }
+
   function start() {
     if (!context) {
       context = new AudioContext()
@@ -69,6 +87,7 @@ export function audioSystem(remarkClips) {
       engine.source.loop = true
       engine.source.start()
       road = filteredSource(noise, 850)
+      tires = tireScreech(road.source)
       road.source.loop = true
       road.source.start()
       clips.forEach((clip, index) => {
@@ -82,12 +101,23 @@ export function audioSystem(remarkClips) {
     return context.state === 'running'
   }
 
+  function updateTires({ speed, steer, brake }, now) {
+    const cornering = Math.max(0, Math.abs(steer) - 0.25) * speedFactor(speed, 4, 22)
+    const braking = brake ? speedFactor(speed, 8, 20) : 0
+    const slip = Math.min(1, cornering + braking)
+    tires.gain.setTargetAtTime(slip * 1.8, now, 0.04)
+    if (!slip) return
+    const pitch = 620 + speed * 7 + slip * 160 + braking * 130 + 32 * Math.sin(now * 43)
+    for (const band of tires.bands) band.frequency.setTargetAtTime(pitch * band.ratio, now, 0.025)
+  }
+
   function throttle(run) {
     if (!context) return
     const now = context.currentTime
     if (!run) {
       engine.gain.setTargetAtTime(0, now, 0.025)
       road.gain.setTargetAtTime(0, now, 0.025)
+      tires.gain.setTargetAtTime(0, now, 0.025)
       return
     }
     const { speed, rpm, engineLoad } = run
@@ -95,6 +125,7 @@ export function audioSystem(remarkClips) {
     engine.cutoff.setTargetAtTime(320 + rpm * 0.08 + engineLoad * 850, now, 0.05)
     engine.gain.setTargetAtTime(0.32 + engineLoad * 0.32, now, 0.04)
     road.gain.setTargetAtTime(speed * 0.009, now, 0.1)
+    updateTires(run, now)
   }
 
   function envelope(param, now, gain, length) {
