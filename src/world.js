@@ -26,22 +26,22 @@ function secondsAway(run, person) {
   return distance / Math.max(run.speed, 1)
 }
 
-function rearView(renderer, scene, mirror) {
+function sceneRenderer(canvas) {
+  return new T.WebGLRenderer({ canvas, alpha: true, antialias: true, stencil: true })
+}
+
+// The mirror has its own renderer because copying it out of the main WebGL canvas stalls Firefox for about 8 ms a frame.
+function rearView(scene, canvas) {
+  const renderer = sceneRenderer(canvas)
   const camera = new T.PerspectiveCamera(11, 4, 0.1, mirrorRange)
-  const ctx = mirror.getContext('2d')
-  const canvas = renderer.domElement
-  return ({ x, z, steer }, shake) => {
-    const { width, height } = mirror
-    camera.position.set(x, 1.32 + shake, -z)
-    camera.rotation.set(-0.032, Math.PI - steer * 0.1, 0, 'YXZ')
-    renderer.setScissorTest(true)
-    renderer.setScissor(0, 0, width, height)
-    renderer.setViewport(0, 0, width, height)
-    renderer.render(scene, camera)
-    ctx.clearRect(0, 0, width, height)
-    ctx.drawImage(canvas, 0, canvas.height - height, width, height, 0, 0, width, height)
-    renderer.setScissorTest(false)
-    renderer.setViewport(0, 0, canvas.width, canvas.height)
+  return {
+    renderer,
+    camera,
+    draw({ x, z, steer }, shake) {
+      camera.position.set(x, 1.32 + shake, -z)
+      camera.rotation.set(-0.032, Math.PI - steer * 0.1, 0, 'YXZ')
+      renderer.render(scene, camera)
+    },
   }
 }
 
@@ -61,7 +61,7 @@ function tickBlend() {
 }
 
 export function world(canvas, walls, billboards, wardrobe, mirror) {
-  const renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true, stencil: true })
+  const renderer = sceneRenderer(canvas)
   const camera = new T.PerspectiveCamera(62, 1, 0.08, forwardRange)
   const scene = new T.Scene()
   scene.fog = new T.FogExp2(0xf1bb98, 0.009)
@@ -69,7 +69,7 @@ export function world(canvas, walls, billboards, wardrobe, mirror) {
   sun.position.copy(sunlight)
   scene.add(sun, new T.HemisphereLight(0xffe8e0, 0xa48ca0, 3.15))
   const fleet = vehicleFleet()
-  const drawMirror = rearView(renderer, scene, mirror)
+  const rear = rearView(scene, mirror)
   const follower = fleet.moving('sedan', true)
   const followerReach = playerHalfLength + vehicleSizes[follower.name].length / 2
   const cars = Array.from({ length: maxTraffic }, () => new T.Group())
@@ -102,15 +102,17 @@ export function world(canvas, walls, billboards, wardrobe, mirror) {
       h = canvas.clientHeight
     const scale = Math.min(1.25, 1800 / w, devicePixelRatio)
     renderer.setSize(w * scale, h * scale, false)
-    mirror.height = Math.round(mirror.clientWidth * scale / 4)
-    mirror.width = mirror.height * 4
+    const mirrorHeight = Math.round(mirror.clientWidth * scale / 4)
+    rear.renderer.setSize(mirrorHeight * 4, mirrorHeight, false)
     camera.aspect = w / h
     camera.updateProjectionMatrix()
     camera.projectionMatrix.elements[9] = -0.25
   }
   resize()
-  for (const { map } of people) renderer.initTexture(map)
-  renderer.compile(scene, camera)
+  for (const [target, view] of [[renderer, camera], [rear.renderer, rear.camera]]) {
+    for (const { map } of people) target.initTexture(map)
+    target.compile(scene, view)
+  }
   return {
     resize,
     mark,
@@ -151,7 +153,7 @@ export function world(canvas, walls, billboards, wardrobe, mirror) {
         group.position.z -= place('z') - actor.z
       }
       shadows.instanceMatrix.needsUpdate = true
-      drawMirror(view, shake)
+      rear.draw(view, shake)
       renderer.render(scene, camera)
     },
   }
