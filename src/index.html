@@ -81,6 +81,7 @@
           </div>
         </div>
         <nav>
+          <span id="replay-label" hidden>Replay</span>
           <button id="sound" aria-label="Mute" title="Mute (M)">
             <svg viewBox="0 0 24 24">
               <path fill="currentColor" stroke="none" d="M2 9H6L12 4V20L6 15H2Z" />
@@ -116,12 +117,15 @@
           </table>
         </div>
         <div id="actions">
-          <button id="start">
-            <span>Start engine</span
-            ><svg viewBox="0 0 30 24">
-              <path d="M2 2L11 12L2 22M14 2L23 12L14 22" fill="none" stroke="currentColor" stroke-width="5" />
-            </svg>
-          </button>
+          <div id="run-actions">
+            <button id="start">
+              <span>Start engine</span
+              ><svg viewBox="0 0 30 24">
+                <path d="M2 2L11 12L2 22M14 2L23 12L14 22" fill="none" stroke="currentColor" stroke-width="5" />
+              </svg>
+            </button>
+            <button id="replay" hidden>Watch replay</button>
+          </div>
           <div id="keys">
             <span><kbd>A</kbd><kbd>D</kbd> Steer</span>
             <span><kbd>S</kbd> Brake</span>

@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  newSnake, newRun, advance, update, turn, stepSnake, directions, lanes, blockLength, crosswalk, guardrailX, forwardRange,
-  mirrorRange, randomSource, rankScores, tickLength, vehicleSizes,
+  newSnake, newRun, advance, drivingInput, update, turn, stepSnake, directions, lanes, blockLength, crosswalk,
+  guardrailX, forwardRange, mirrorRange, randomSource, rankScores, tickLength, vehicleSizes,
 } from './simulation.js'
 
 function emptyRoad(random) {
@@ -23,7 +23,7 @@ function drive(run, seconds, held = [], onStep = () => {}, onTick = () => {}) {
   }
   for (let i = 0; i < seconds * 120; i++) {
     onStep(i, keys)
-    const result = update(run, keys, events)
+    const result = update(run, drivingInput(keys), events)
     if (result) return result
   }
 }
@@ -411,9 +411,9 @@ test('parking causes a fatal rear impact even with Snake alive', () => {
 
 test('accelerating after the horn opens the gap again but briefly releasing the brake cannot reset it', () => {
   const run = newRun({ debug: true, random: () => 0 })
-  const keys = new Set(['KeyS'])
+  const input = { steer: 0, brake: true }
   let horns = 0
-  for (let i = 0; i < 360; i++) update(run, keys, { horn: () => horns++ })
+  for (let i = 0; i < 360; i++) update(run, input, { horn: () => horns++ })
   assert.equal(horns, 1)
   assert.equal(run.honked, true)
   assert.equal(drive(run, 9), undefined)
@@ -655,7 +655,8 @@ function playScript(nextFrame) {
       const held = scriptedHolds.filter(([, from, to]) => run.ticks >= from && run.ticks < to)
       const direction = directions[scriptedTurns[run.ticks]]
       if (direction) turn(run.snake, direction)
-      const reason = update(run, new Set(held.map(([key]) => key)), { hit() {}, tick() {} })
+      const keys = new Set(held.map(([key]) => key))
+      const reason = update(run, drivingInput(keys))
       states.push(gameplayState(run))
       return reason
     })
@@ -682,7 +683,7 @@ test('the same seed and inputs reach identical states at every tick under any fr
 
 test('fractions of a tick carry over until a whole tick has elapsed', () => {
   const run = newRun()
-  const step = () => update(run, new Set(), {})
+  const step = () => update(run, { steer: 0, brake: false })
   advance(run, tickLength * 0.6, step)
   assert.equal(run.ticks, 0)
   assert.equal(run.time, 0)

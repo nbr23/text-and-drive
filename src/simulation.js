@@ -109,7 +109,9 @@ export function newSnake() {
 
 export function turn(snake, direction) {
   const [x, y] = snake.turns.at(-1) ?? snake.direction
-  if (snake.turns.length < 2 && x * direction[0] + y * direction[1] === 0) snake.turns.push(direction)
+  if (snake.turns.length >= 2 || x * direction[0] + y * direction[1] !== 0) return false
+  snake.turns.push(direction)
+  return true
 }
 
 export function stepSnake(snake, random) {
@@ -431,13 +433,19 @@ export function advance(run, elapsed, step) {
   }
 }
 
-export function update(run, keys, events) {
+export function drivingInput(keys) {
+  return {
+    steer: Number(keys.has('KeyD')) - Number(keys.has('KeyA')),
+    brake: keys.has('KeyS') || keys.has('Space'),
+  }
+}
+
+export function update(run, { steer, brake }, events = {}) {
   const dt = tickLength
   run.ticks++
   run.time += dt
-  run.brake = keys.has('KeyS') || keys.has('Space')
-  const input = Number(keys.has('KeyD')) - Number(keys.has('KeyA'))
-  run.steer += (input - run.steer) * (1 - Math.exp(-10 * dt))
+  run.brake = brake
+  run.steer += (steer - run.steer) * (1 - Math.exp(-10 * dt))
   const topSpeed = Math.min(37, 24 + run.z * 0.006)
   run.speed = Math.max(0, Math.min(topSpeed, run.speed + dt * (run.brake ? -13 : 5.2 - 0.09 * run.speed)))
   updateBrakeDive(run, dt)
@@ -466,7 +474,7 @@ export function update(run, keys, events) {
       if (run.speed <= 0.5 || Math.abs(person.x - run.x) >= 1.07 || Math.abs(person.z - run.z - 0.85) >= 1.47) continue
       person.impactSpeed = run.speed * 0.68
       run.kills++
-      events.hit(person)
+      events.hit?.(person)
     }
     const flight = Math.min(dt, 1 - person.hit)
     person.hit += flight
@@ -479,6 +487,6 @@ export function update(run, keys, events) {
     run.snake.timer -= interval
     const score = run.snake.score
     if (!stepSnake(run.snake, run.random.food)) return 'snake'
-    events.tick(score !== run.snake.score)
+    events.tick?.(score !== run.snake.score)
   }
 }

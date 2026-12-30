@@ -219,6 +219,14 @@ nav {
   gap: calc(0.65 * var(--u));
   margin-left: auto;
 }
+#replay-label {
+  background: #110f16cc;
+  color: #ffaf68;
+  font: calc(1.35 * var(--u)) anton;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 0.35em 0.7em;
+}
 button {
   color: inherit;
   background: none;
@@ -411,7 +419,12 @@ h2 {
   justify-items: center;
   gap: calc(1.9 * var(--u));
 }
-#start {
+#run-actions {
+  display: flex;
+  gap: calc(1.4 * var(--u));
+}
+#start,
+#replay {
   font: 400 calc(2.15 * var(--u))/1 anton;
   letter-spacing: 0.03em;
   text-transform: uppercase;
@@ -424,13 +437,20 @@ h2 {
   padding: 0.56em 1em 0.54em 1.13em;
   gap: 0.58em;
 }
+#replay {
+  background: #fff9e8;
+  box-shadow: 0 0.22em #897768, 0 0.35em 0.55em #09050980;
+}
 #start svg {
   width: 1em;
 }
 #start:hover {
   background: #ff913b;
 }
-#start:active {
+#replay:hover {
+  background: #ffcf9d;
+}
+#run-actions button:active {
   translate: 0 0.15em;
   box-shadow: 0 0.08em #7a260e;
 }

@@ -21,7 +21,8 @@ import bitBusyHereFemale from '../assets/remarks/female/bit-busy-here.wav'
 import jailwalkerFemale from '../assets/remarks/female/jailwalker.wav'
 import jaywalkerFemale from '../assets/remarks/female/jaywalker.wav'
 import recklessWalkingFemale from '../assets/remarks/female/reckless-walking.wav'
-import { newRun, advance, update, turn, directions, rankScores } from './simulation.js'
+import { advance, directions, rankScores } from './simulation.js'
+import { recordRun, replayRun } from './replay.js'
 import { dashboard, phone, windshield } from './cockpit.js'
 import { audioSystem } from './audio.js'
 import { world } from './world.js'
@@ -144,7 +145,8 @@ async function game() {
     $('#snakeKeys').textContent = 'Debug (Snake off)'
     $('#scores').hidden = true
   }
-  let run = newRun({ debug })
+  let session = recordRun(keys, { debug })
+  let run = session.run
   let mode = 'ready'
   let driverVoice
   let scores = loadScores()
@@ -158,17 +160,21 @@ async function game() {
     handset.reset()
     $('#remark').textContent = ''
     $('#start span').textContent = next === 'paused' ? 'Resume' : 'Try again'
+    $('#replay').hidden = debug || !(next === 'over' || (next === 'paused' && session.replaying))
+    $('#replay').textContent = next === 'paused' ? 'New run' : 'Watch replay'
+    $('#replay-label').hidden = !session.replaying || next !== 'running'
     if (next !== 'running') audio.throttle(null)
   }
-  function start() {
+  function start(nextSession) {
     if (mode === 'running' || mode === 'impact') return
     audio.start()
-    if (mode !== 'paused') {
-      if (mode === 'over') {
+    if (mode !== 'paused' || nextSession) {
+      if (mode === 'over' || nextSession) {
         audio.stopSpeaking()
-        run = newRun({ debug })
+        session = nextSession ?? recordRun(keys, { debug })
+        run = session.run
       }
-      driverVoice = Math.floor(Math.random() * driverVoiceCount)
+      if (!session.replaying) driverVoice = Math.floor(Math.random() * driverVoiceCount)
       shake = remarkUntil = 0
       glass.clear()
       handset.screen(run.snake)
@@ -181,7 +187,7 @@ async function game() {
     if (mode === 'paused') return start()
     if (mode !== 'running') return
     enter('paused')
-    $('h2').textContent = 'Paused'
+    $('h2').textContent = session.replaying ? 'Replay paused' : 'Paused'
     $('#outcome p').textContent = debug ? 'Snake is disabled.' : $('#tagline').textContent
   }
   function finish(reason) {
@@ -200,7 +206,7 @@ async function game() {
       }
     }
     const meters = Math.floor(run.z)
-    if (!debug) {
+    if (!debug && !session.replaying) {
       const current = { snake: run.snake.score, kills: run.kills, meters }
       scores = rankScores(scores, current)
       try {
@@ -217,6 +223,7 @@ async function game() {
     }, 760)
   }
   const events = {
+    press: handset.press,
     horn() {
       audio.tone(400, 400, 0.65, 0.14, 'sawtooth')
       audio.tone(500, 500, 0.65, 0.1, 'sawtooth')
@@ -266,7 +273,7 @@ async function game() {
     if (mode === 'running') {
       const reason = advance(run, delta, () => {
         scene.mark(run)
-        return update(run, keys, events)
+        return session.step(events)
       })
       if (reason) finish(reason)
       if (mode === 'running') {
@@ -294,7 +301,8 @@ async function game() {
   $('#fullscreen').onclick = fullscreen
   $('#sound').onclick = mute
   $('#pause').onclick = pause
-  $('#start').onclick = start
+  $('#start').onclick = () => start()
+  $('#replay').onclick = () => start(mode === 'paused' ? recordRun(keys) : replayRun(session.recording))
   window.addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return
     if (e.target.matches('button:focus-visible, a:focus-visible') && ['Space', 'Enter'].includes(e.code)) return
@@ -304,12 +312,12 @@ async function game() {
     if (e.code === 'KeyM') return mute()
     if (e.code === 'KeyF') return fullscreen()
     if (e.code === 'Enter' || (mode !== 'running' && e.code === 'Space')) return start()
-    if (mode !== 'running') return
+    if (mode !== 'running' || session.replaying) return
     keys.add(e.code)
     const direction = directions[e.code]
     if (run.snake && direction) {
       handset.press(direction)
-      turn(run.snake, direction)
+      session.press(e.code)
     }
   })
   window.addEventListener('keyup', (e) => keys.delete(e.code))
