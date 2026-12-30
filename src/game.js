@@ -14,6 +14,9 @@ import bitBusyHere from '../assets/remarks/bit-busy-here.wav'
 import jailwalker from '../assets/remarks/jailwalker.wav'
 import jaywalker from '../assets/remarks/jaywalker.wav'
 import recklessWalking from '../assets/remarks/reckless-walking.wav'
+import pothole from '../assets/remarks/pothole.wav'
+import leaveADent from '../assets/remarks/leave-a-dent.wav'
+import notPaying from '../assets/remarks/not-paying.wav'
 import oopsieFemale from '../assets/remarks/female/oopsie.wav'
 import watchOutFemale from '../assets/remarks/female/watch-out.wav'
 import myBadFemale from '../assets/remarks/female/my-bad.wav'
@@ -23,6 +26,9 @@ import bitBusyHereFemale from '../assets/remarks/female/bit-busy-here.wav'
 import jailwalkerFemale from '../assets/remarks/female/jailwalker.wav'
 import jaywalkerFemale from '../assets/remarks/female/jaywalker.wav'
 import recklessWalkingFemale from '../assets/remarks/female/reckless-walking.wav'
+import potholeFemale from '../assets/remarks/female/pothole.wav'
+import leaveADentFemale from '../assets/remarks/female/leave-a-dent.wav'
+import notPayingFemale from '../assets/remarks/female/not-paying.wav'
 import { advance, directions, isHandBusy, rankScores } from './simulation.js'
 import { recordRun, replayRun } from './replay.js'
 import {
@@ -54,7 +60,11 @@ const remarks = [
   ['Jailwalker!', jailwalker, jailwalkerFemale],
   ['Hey… jaywalker!', jaywalker, jaywalkerFemale],
   ['That\'s called reckless walking!', recklessWalking, recklessWalkingFemale],
+  ['Was that a pothole?', pothole, potholeFemale],
+  ['Uh, I think that’s gonna leave a dent…', leaveADent, leaveADentFemale],
 ]
+const carRemark = ['I’m not paying for this!', notPaying, notPayingFemale]
+const carRemarkInterval = 3
 
 const loadingLines = [
   'Unbuckling seatbelt…',
@@ -261,7 +271,7 @@ async function game() {
   const dash = dashboard($('#dash'), dashImage, wheelHand, roadUnits)
   const glass = windshield($('#glass'))
   const handset = phone($('#phone'), phoneImage)
-  const audio = audioSystem(remarks.flatMap(([, ...clips]) => clips), horn)
+  const audio = audioSystem([...remarks, carRemark].flatMap(([, ...clips]) => clips), horn)
   const keys = new Set()
   const debug = new URLSearchParams(location.search).has('debug') && !location.hash.startsWith('#replay')
   $('#speed-unit').textContent = roadUnits.speedUnit.toUpperCase()
@@ -281,6 +291,7 @@ async function game() {
   let shake = 0,
     caption = '',
     remarkUntil = 0,
+    carHits = 0,
     impactUntil = 0,
     last = 0
   function enter(next) {
@@ -393,10 +404,10 @@ async function game() {
     glass.wipe(run.time)
     audio.wipe()
   }
-  function sayRemark(remark) {
-    const [line] = remarks[remark]
+  function sayRemark([line], index) {
+    if (audio.isSpeaking()) return
     caption = '“' + line + '”'
-    remarkUntil = run.time + Math.max(1.5, audio.speak(remark * driverVoiceCount + driverVoice))
+    remarkUntil = run.time + Math.max(1.5, audio.speak(index * driverVoiceCount + driverVoice))
   }
   const events = {
     press: handset.press,
@@ -405,7 +416,8 @@ async function game() {
       else audio.honk()
     },
     horn: audio.honk,
-    scrape() {
+    scrape(car) {
+      if (car && carHits++ % carRemarkInterval === 0) sayRemark(carRemark, remarks.length)
       shake = 0.065
       impactUntil = run.time + impactAlertSeconds
       audio.impact(false)
@@ -414,7 +426,8 @@ async function game() {
     },
     hit(person) {
       audio.impact(false)
-      if (!audio.isSpeaking()) sayRemark((run.kills - 1) % remarks.length)
+      const index = (run.kills - 1) % remarks.length
+      sayRemark(remarks[index], index)
       shake = 0.089
       impactUntil = run.time + impactAlertSeconds
       glass.blood(800 + (person.x - run.x) * 335, 385, 0.98, run.time)

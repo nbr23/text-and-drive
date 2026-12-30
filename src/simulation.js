@@ -196,11 +196,11 @@ export function newRun({ debug = false, seed = freshSeed(), random } = {}) {
   return run
 }
 
-function takeDamage(run, events) {
+function takeDamage(run, events, car) {
   run.health = Math.max(0, run.health - 25)
   run.speed *= 0.85
   run.steer = 0
-  if (run.health > 0) events.scrape?.()
+  if (run.health > 0) events.scrape?.(car)
   return run.health === 0
 }
 
@@ -295,7 +295,7 @@ function updateTraffic(run, dt, events) {
     if (dz < reach && Math.abs(dx) < clearance) {
       if (Math.abs(dx) < clearance - 0.54) return true
       run.x = car.x + Math.sign(dx) * (clearance + 0.01)
-      if (!car.scraping && takeDamage(run, events)) return true
+      if (!car.scraping && takeDamage(run, events, car)) return true
       car.scraping = true
     } else if (dz >= reach || Math.abs(dx) > clearance + 0.31) {
       car.scraping = false

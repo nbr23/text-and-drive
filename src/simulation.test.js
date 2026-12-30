@@ -803,3 +803,17 @@ test('the brake overrides the accelerator, which still works while a hand is bus
   drive(free, 0.5, ['KeyW'])
   assert.equal(busy.speed, free.speed)
 })
+
+test('a scrape reports the car that was hit, but not poles, trees or guardrails', () => {
+  const scraped = []
+  const events = { scrape: (car) => scraped.push(car) }
+  const run = emptyRoad(() => 0.5)
+  run.speed = 20
+  const car = { x: run.x + 1.6, z: run.z + 4, velocity: -9 }
+  run.traffic = [car]
+  update(run, { steer: 0, brake: false }, events)
+  run.traffic = []
+  run.x = guardrailX
+  update(run, { steer: 0, brake: false }, events)
+  assert.deepEqual(scraped, [car, undefined])
+})
