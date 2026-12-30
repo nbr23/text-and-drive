@@ -89,14 +89,17 @@ function startledArm(side) {
 function pedestrian(style, index, random, wardrobe) {
   const group = new T.Group()
   const body = figure(style, wardrobe)
-  const { hips, torso, head, limbs, meshes, ground: shadowGround } = body
+  const { hips, torso, head, limbs, meshes, ground: shadowGround, map } = body
+  const [, shadow] = meshes
+  const phone = flipPhone()
   const tumble = tumbler(group, body, style.pack || style.bag)
   group.add(hips, ...meshes)
+  hold(phone, limbs[0])
   const height = style.height / 100
   const scale = height / (style.kid ? 188 : 180)
   const stride = style.stride * scale
   group.scale.setScalar(scale)
-  let lastActor, lastX, lastTime, yaw, phase, walking, alarm, phone, phoneSide
+  let lastActor, lastX, lastTime, yaw, phase, walking, alarm, phoneSide
 
   function pose(person, time, secondsAway = Infinity) {
     const { x, z, velocity, hit } = person
@@ -110,11 +113,8 @@ function pedestrian(style, index, random, wardrobe) {
       alarm = fright
       lastActor = person
       phoneSide = random() < phoneChance ? -direction : 0
-      if (phoneSide) {
-        phone ??= flipPhone()
-        hold(phone, limbs.find(({ side }) => side === phoneSide))
-      }
-      if (phone) phone.visible = Boolean(phoneSide)
+      if (phoneSide) hold(phone, limbs.find(({ side }) => side === phoneSide))
+      else phone.removeFromParent()
     } else if (time > lastTime) {
       const distance = Math.abs(x - lastX)
       const dt = time - lastTime
@@ -153,7 +153,7 @@ function pedestrian(style, index, random, wardrobe) {
     group.rotation.set(0, yaw, 0)
   }
 
-  return { group, pose }
+  return { group, pose, shadow, map }
 }
 
 export function pedestrians(count, random = Math.random, wardrobe) {

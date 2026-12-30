@@ -114,7 +114,7 @@ test('about one pedestrian in 46 is on the phone', () => {
   for (let crossing = 0; crossing < 600; crossing++) {
     for (const { group, pose } of people) {
       pose({ x: 0, z: 13, velocity: 1.5, hit: 0 }, 0)
-      if (group.getObjectByName('phone')?.visible) phones++
+      if (group.getObjectByName('phone')) phones++
     }
   }
   const oneIn = people.length * 600 / phones

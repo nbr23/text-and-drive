@@ -6,6 +6,7 @@ import { sunlight } from './sunset.js'
 import { vehicleFleet } from './vehicles.js'
 
 const alarmingOffset = 3.5
+const shadowRange = 90
 
 function assignModels(models, actors) {
   for (const model of models) {
@@ -108,6 +109,8 @@ export function world(canvas, walls, billboards, wardrobe, mirror) {
     camera.projectionMatrix.elements[9] = -0.25
   }
   resize()
+  for (const { map } of people) renderer.initTexture(map)
+  renderer.compile(scene, camera)
   return {
     resize,
     mark,
@@ -138,9 +141,10 @@ export function world(canvas, walls, billboards, wardrobe, mirror) {
         positionCar(mesh, car.model, car.x, blend(car, run.lag)('z'))
       })
       assignModels(people, run.pedestrians)
-      for (const { group, pose, actor } of people) {
+      for (const { group, pose, shadow: silhouette, actor } of people) {
         group.visible = Boolean(actor && actor.z - run.z < forwardRange)
         if (!group.visible) continue
+        silhouette.visible = Math.abs(actor.z - run.z) < shadowRange
         pose(actor, run.time, secondsAway(run, actor))
         const place = blend(actor, run.lag)
         group.position.x += place('x') - actor.x

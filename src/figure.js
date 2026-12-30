@@ -345,11 +345,12 @@ export function figure(style, wardrobe) {
   const skin = new T.Skeleton(bones)
   joints.hips.updateMatrixWorld(true)
   skin.calculateInverses()
-  const meshes = [sunsetMaterial(wardrobe ? dress(style, wardrobe) : null), shadowMaterial(ground)].map((material) => {
+  const map = wardrobe ? dress(style, wardrobe) : null
+  const meshes = [sunsetMaterial(map), shadowMaterial(ground)].map((material) => {
     const mesh = new T.SkinnedMesh(geometry, material)
     mesh.bind(skin, new T.Matrix4())
     mesh.frustumCulled = false
     return mesh
   })
-  return { ...joints, meshes, ground }
+  return { ...joints, meshes, ground, map }
 }
