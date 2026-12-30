@@ -1,3 +1,4 @@
+export const tickLength = 1 / 120
 export const columns = 20
 export const rows = 16
 export const blockLength = 80
@@ -63,6 +64,25 @@ export function randomSource(seed) {
   }
 }
 
+function randomStream(seed, salt) {
+  let mixed = seed ^ salt
+  mixed = Math.imul(mixed ^ (mixed >>> 16), 0x85ebca6b)
+  mixed = Math.imul(mixed ^ (mixed >>> 13), 0xc2b2ae35)
+  return randomSource((mixed ^ (mixed >>> 16)) >>> 0)
+}
+
+function randomStreams(seed) {
+  return {
+    traffic: randomStream(seed, 0x9e3779b9),
+    pedestrians: randomStream(seed, 0x3c6ef372),
+    food: randomStream(seed, 0xdaa66d2b),
+  }
+}
+
+function freshSeed() {
+  return crypto.getRandomValues(new Uint32Array(1))[0]
+}
+
 export function newSnake() {
   return {
     body: [
@@ -92,7 +112,7 @@ export function turn(snake, direction) {
   if (snake.turns.length < 2 && x * direction[0] + y * direction[1] === 0) snake.turns.push(direction)
 }
 
-export function stepSnake(snake) {
+export function stepSnake(snake, random) {
   snake.direction = snake.turns.shift() ?? snake.direction
   const [dx, dy] = snake.direction
   const [x, y] = snake.body[0]
@@ -107,15 +127,19 @@ export function stepSnake(snake) {
     snake.score++
     if (snake.body.length === columns * rows) snake.body.length = 12
     do {
-      snake.food = [Math.floor(Math.random() * columns), Math.floor(Math.random() * rows)]
+      snake.food = [Math.floor(random() * columns), Math.floor(random() * rows)]
     } while (snake.body.some(([a, b]) => a === snake.food[0] && b === snake.food[1]))
   }
   return true
 }
 
-export function newRun({ debug = false, random = Math.random } = {}) {
-  const followingDistance = followerSpeed * (6 + random() * 2)
+export function newRun({ debug = false, seed = freshSeed(), random } = {}) {
+  const streams = random ? { traffic: random, pedestrians: random, food: random } : randomStreams(seed)
+  const followingDistance = followerSpeed * (6 + streams.traffic() * 2)
   const run = {
+    seed,
+    ticks: 0,
+    lag: 0,
     x: lanes[2],
     z: 0,
     speed: 0,
@@ -135,9 +159,9 @@ export function newRun({ debug = false, random = Math.random } = {}) {
     lastTrafficSpawn: -Infinity,
     vehiclePool: [],
     pedestrians: [],
-    random,
-    nextCrossing: crossingInterval(random),
-    trafficPlan: trafficPlan.map((lane) => ({ ...lane, next: lane.start + random() * 2 })),
+    random: streams,
+    nextCrossing: crossingInterval(streams.pedestrians),
+    trafficPlan: trafficPlan.map((lane) => ({ ...lane, next: lane.start + streams.traffic() * 2 })),
     followingDistance,
     rearGap: followingDistance,
     followerX: lanes[2],
@@ -213,7 +237,7 @@ function spawnTraffic(run, dt) {
     })
     if (ahead.length >= stage.limit) return
     if (run.time < 60 && lane.velocity > 0 && ahead.some((car) => car.velocity > 0)) continue
-    let z = run.z + 130 + run.random() * 30
+    let z = run.z + 130 + run.random.traffic() * 30
     const obstacles = run.traffic.filter((car) => car.x === lane.x).map((car) => ({ z: car.z, gap: trafficGap }))
     for (const person of run.pedestrians) {
       if (!person.hit) obstacles.push({ z: person.z, gap: spawnClearance })
@@ -222,8 +246,8 @@ function spawnTraffic(run, dt) {
       if (Math.abs(obstacle.z - z) < obstacle.gap) z = obstacle.z + obstacle.gap
     }
     if (z + lane.velocity * dt > run.z + forwardRange) continue
-    lane.next = run.time + (lane.velocity < 0 ? 4 : 7) + run.random() * 2
-    run.traffic.push({ x: lane.x, z, velocity: lane.velocity, model: nextVehicle(run.vehiclePool, run.random) })
+    lane.next = run.time + (lane.velocity < 0 ? 4 : 7) + run.random.traffic() * 2
+    run.traffic.push({ x: lane.x, z, velocity: lane.velocity, model: nextVehicle(run.vehiclePool, run.random.traffic) })
     run.lastTrafficSpawn = run.time
     if (stage.interval) {
       run.trafficPlan.splice(index, 1)
@@ -308,13 +332,14 @@ function crossingInterval(random) {
 }
 
 function addCrossing(run, z) {
+  const random = run.random.pedestrians
   for (const side of [1, -1]) {
     const curb = side * (crosswalkHalfWidth + 0.5)
-    const wait = run.random() < 0.25 ? 0.5 + run.random() * 3 : 0
+    const wait = random() < 0.25 ? 0.5 + random() * 3 : 0
     const person = {
-      x: wait ? curb : (run.random() * 2 - 1) * crosswalkHalfWidth,
+      x: wait ? curb : (random() * 2 - 1) * crosswalkHalfWidth,
       z: z - side * crossingOffset,
-      velocity: -side * (1.3 + run.random() * 0.4),
+      velocity: -side * (1.3 + random() * 0.4),
       wait,
       hit: 0,
     }
@@ -324,7 +349,7 @@ function addCrossing(run, z) {
 }
 
 function spawnCrossing(run) {
-  run.nextCrossing += crossingInterval(run.random)
+  run.nextCrossing += crossingInterval(run.random.pedestrians)
   if (run.pedestrians.length + 2 > maxPedestrians) return
   if (run.pedestrians.filter((person) => person.z >= run.z).length + 2 > maxPedestriansAhead) return
   const start = run.z + forwardRange + crossingOffset
@@ -397,7 +422,18 @@ function updateBrakeDive(run, dt) {
   run.brakeDive += run.brakeDiveVelocity * dt
 }
 
-export function update(run, keys, dt, events) {
+export function advance(run, elapsed, step) {
+  run.lag += elapsed
+  while (run.lag >= tickLength) {
+    run.lag -= tickLength
+    const reason = step()
+    if (reason) return reason
+  }
+}
+
+export function update(run, keys, events) {
+  const dt = tickLength
+  run.ticks++
   run.time += dt
   run.brake = keys.has('KeyS') || keys.has('Space')
   const input = Number(keys.has('KeyD')) - Number(keys.has('KeyA'))
@@ -442,7 +478,7 @@ export function update(run, keys, dt, events) {
   if (run.snake.timer >= interval) {
     run.snake.timer -= interval
     const score = run.snake.score
-    if (!stepSnake(run.snake)) return 'snake'
+    if (!stepSnake(run.snake, run.random.food)) return 'snake'
     events.tick(score !== run.snake.score)
   }
 }

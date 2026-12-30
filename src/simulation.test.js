@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  newSnake, newRun, update, turn, stepSnake, directions, lanes, blockLength, crosswalk, guardrailX, forwardRange,
-  mirrorRange, randomSource, rankScores, vehicleSizes,
+  newSnake, newRun, advance, update, turn, stepSnake, directions, lanes, blockLength, crosswalk, guardrailX, forwardRange,
+  mirrorRange, randomSource, rankScores, tickLength, vehicleSizes,
 } from './simulation.js'
 
 function emptyRoad(random) {
@@ -23,7 +23,7 @@ function drive(run, seconds, held = [], onStep = () => {}, onTick = () => {}) {
   }
   for (let i = 0; i < seconds * 120; i++) {
     onStep(i, keys)
-    const result = update(run, keys, 1 / 120, events)
+    const result = update(run, keys, events)
     if (result) return result
   }
 }
@@ -413,7 +413,7 @@ test('accelerating after the horn opens the gap again but briefly releasing the 
   const run = newRun({ debug: true, random: () => 0 })
   const keys = new Set(['KeyS'])
   let horns = 0
-  for (let i = 0; i < 360; i++) update(run, keys, 1 / 120, { horn: () => horns++ })
+  for (let i = 0; i < 360; i++) update(run, keys, { horn: () => horns++ })
   assert.equal(horns, 1)
   assert.equal(run.honked, true)
   assert.equal(drive(run, 9), undefined)
@@ -628,4 +628,96 @@ test('Snake rejects reversals and queues perpendicular turns', () => {
   assert.deepEqual(snake.body[0], [5, 7])
   turn(snake, directions.ArrowUp)
   assert.equal(stepSnake(snake), false)
+})
+
+const scriptedSeed = 309
+const scriptedTurns = {
+  434: 'ArrowDown',
+  600: 'ArrowLeft',
+  1133: 'ArrowDown',
+  1291: 'ArrowRight',
+  1837: 'ArrowUp',
+  2210: 'ArrowLeft',
+  2763: 'ArrowDown',
+}
+const scriptedHolds = [['KeyD', 600, 640], ['KeyS', 1300, 1360], ['KeyA', 1900, 1940]]
+
+function gameplayState({ lag, ...state }) {
+  return JSON.stringify(state)
+}
+
+function playScript(nextFrame) {
+  const run = newRun({ seed: scriptedSeed })
+  const states = []
+  let ending
+  for (let frame = 0; !ending && frame < 6000; frame++) {
+    ending = advance(run, nextFrame(frame), () => {
+      const held = scriptedHolds.filter(([, from, to]) => run.ticks >= from && run.ticks < to)
+      const direction = directions[scriptedTurns[run.ticks]]
+      if (direction) turn(run.snake, direction)
+      const reason = update(run, new Set(held.map(([key]) => key)), { hit() {}, tick() {} })
+      states.push(gameplayState(run))
+      return reason
+    })
+  }
+  return { run, states, ending }
+}
+
+test('the same seed and inputs reach identical states at every tick under any frame schedule', () => {
+  const expected = playScript(() => tickLength)
+  assert.equal(expected.ending, 'crash')
+  assert.equal(expected.states.length, expected.run.ticks)
+  assert.ok(expected.run.snake.score >= 2)
+  assert.ok(expected.run.kills > 0)
+  assert.ok(expected.run.traffic.length > 0)
+  const jitter = randomSource(5)
+  for (const nextFrame of [() => 1 / 30, () => 1 / 60, () => 1 / 144, () => jitter() ** 3 * 0.15]) {
+    const { run, states, ending } = playScript(nextFrame)
+    assert.equal(ending, expected.ending)
+    assert.equal(run.ticks, expected.run.ticks)
+    const divergence = states.findIndex((state, i) => state !== expected.states[i])
+    assert.equal(divergence, -1)
+  }
+})
+
+test('fractions of a tick carry over until a whole tick has elapsed', () => {
+  const run = newRun()
+  const step = () => update(run, new Set(), {})
+  advance(run, tickLength * 0.6, step)
+  assert.equal(run.ticks, 0)
+  assert.equal(run.time, 0)
+  advance(run, tickLength * 0.6, step)
+  assert.equal(run.ticks, 1)
+  assert.equal(run.time, tickLength)
+  advance(run, tickLength * 2.9, step)
+  assert.equal(run.ticks, 4)
+  assert.ok(Math.abs(run.lag - tickLength * 0.1) < 1e-9)
+})
+
+test('placing Snake food leaves the traffic and pedestrian streams unchanged', () => {
+  const seed = 42
+  const run = newRun({ seed })
+  const untouched = newRun({ seed })
+  const { snake } = run
+  for (let i = 0; i < 50; i++) {
+    snake.body = [[6, 6], [5, 6]]
+    snake.food = [7, 6]
+    assert.ok(stepSnake(snake, run.random.food))
+  }
+  assert.equal(snake.score, 50)
+  assert.notEqual(run.random.food(), untouched.random.food())
+  for (const stream of ['traffic', 'pedestrians']) {
+    const draw = ({ random }) => Array.from({ length: 200 }, () => random[stream]())
+    assert.deepEqual(draw(run), draw(untouched))
+  }
+})
+
+test('a run can be recreated from its seed and different seeds diverge', () => {
+  const run = newRun()
+  assert.equal(gameplayState(newRun({ seed: run.seed })), gameplayState(run))
+  assert.notEqual(newRun().seed, run.seed)
+  const openings = [1, 2, 3].map((seed) => newRun({ seed }))
+  for (const read of [(run) => run.followingDistance, (run) => run.pedestrians[0].x, (run) => run.random.food()]) {
+    assert.equal(new Set(openings.map(read)).size, openings.length)
+  }
 })

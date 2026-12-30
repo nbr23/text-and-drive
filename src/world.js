@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { followerSpeed, forwardRange, maxPedestrians, maxTraffic, mirrorRange, playerHalfLength, vehicleSizes } from './simulation.js'
+import { followerSpeed, forwardRange, maxPedestrians, maxTraffic, mirrorRange, playerHalfLength, tickLength, vehicleSizes } from './simulation.js'
 import { streets } from './street.js'
 import { pedestrians } from './pedestrians.js'
 import { vehicleFleet } from './vehicles.js'
@@ -20,10 +20,10 @@ function rearView(renderer, scene, mirror) {
   const camera = new T.PerspectiveCamera(11, 4, 0.1, mirrorRange)
   const ctx = mirror.getContext('2d')
   const canvas = renderer.domElement
-  return (run, shake) => {
+  return ({ x, z, steer }, shake) => {
     const { width, height } = mirror
-    camera.position.set(run.x, 1.32 + shake, -run.z)
-    camera.rotation.set(-0.032, Math.PI - run.steer * 0.1, 0, 'YXZ')
+    camera.position.set(x, 1.32 + shake, -z)
+    camera.rotation.set(-0.032, Math.PI - steer * 0.1, 0, 'YXZ')
     renderer.setScissorTest(true)
     renderer.setScissor(0, 0, width, height)
     renderer.setViewport(0, 0, width, height)
@@ -33,6 +33,21 @@ function rearView(renderer, scene, mirror) {
     renderer.setScissorTest(false)
     renderer.setViewport(0, 0, canvas.width, canvas.height)
   }
+}
+
+function tickBlend() {
+  let marks = new Map()
+  function mark(run) {
+    const { x, z, steer, rearGap, followerX } = run
+    marks = new Map([[run, { x, z, steer, rearGap, followerX }]])
+    for (const actor of [...run.traffic, ...run.pedestrians]) marks.set(actor, { x: actor.x, z: actor.z })
+  }
+  function blend(actor, lag) {
+    const from = marks.get(actor) ?? actor
+    const amount = Math.min(1, lag / tickLength)
+    return (key) => T.MathUtils.lerp(from[key], actor[key], amount)
+  }
+  return { mark, blend }
 }
 
 export function world(canvas, walls, billboards, mirror) {
@@ -50,6 +65,7 @@ export function world(canvas, walls, billboards, mirror) {
   const cars = Array.from({ length: maxTraffic }, () => new T.Group())
   const positionStreet = streets(scene, walls, billboards, fleet)
   const people = pedestrians(maxPedestrians)
+  const { mark, blend } = tickBlend()
   scene.add(follower, ...cars, ...people.map((p) => p.group))
   const shadows = new T.InstancedMesh(
     new T.CircleGeometry(1, 16),
@@ -85,18 +101,21 @@ export function world(canvas, walls, billboards, mirror) {
   resize()
   return {
     resize,
+    mark,
     draw(run, shake) {
-      camera.position.set(run.x, 1.43 + shake + 0.008 * Math.sin(run.z * 1.3), -run.z - 0.12)
+      const player = blend(run, run.lag)
+      const view = { x: player('x'), z: player('z'), steer: player('steer') }
+      camera.position.set(view.x, 1.43 + shake + 0.008 * Math.sin(view.z * 1.3), -view.z - 0.12)
       camera.rotation.set(
         -0.013 * run.brakeDive,
-        -run.steer * 0.14,
-        run.steer * 0.043 + shake * 0.1,
+        -view.steer * 0.14,
+        view.steer * 0.043 + shake * 0.1,
         'YXZ',
       )
       positionStreet(run)
       shadows.count = 0
       follower.rotation.y = Math.PI - Math.atan2(run.followerVx, followerSpeed)
-      positionCar(follower, follower.name, run.followerX, run.z - run.rearGap - followerReach)
+      positionCar(follower, follower.name, player('followerX'), view.z - player('rearGap') - followerReach)
       assignModels(cars, run.traffic)
       cars.forEach((mesh) => {
         const car = mesh.actor
@@ -107,17 +126,21 @@ export function world(canvas, walls, billboards, mirror) {
           mesh.rotation.y = car.velocity < 0 ? 0 : Math.PI
           mesh.userData.car = car
         }
-        positionCar(mesh, car.model, car.x, car.z)
+        positionCar(mesh, car.model, car.x, blend(car, run.lag)('z'))
       })
       assignModels(people, run.pedestrians)
       for (const { group, pose, height, width, actor } of people) {
         group.visible = Boolean(actor && actor.z - run.z < forwardRange)
         if (!group.visible) continue
         const ground = pose(actor, run.time)
-        shadow(group.position.x, actor.z - height / 2, width * 0.95, height * 0.72, ground)
+        const place = blend(actor, run.lag)
+        const z = place('z')
+        group.position.x += place('x') - actor.x
+        group.position.z = -z
+        shadow(group.position.x, z - height / 2, width * 0.95, height * 0.72, ground)
       }
       shadows.instanceMatrix.needsUpdate = true
-      drawMirror(run, shake)
+      drawMirror(view, shake)
       renderer.render(scene, camera)
     },
   }

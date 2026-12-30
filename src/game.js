@@ -21,7 +21,7 @@ import bitBusyHereFemale from '../assets/remarks/female/bit-busy-here.wav'
 import jailwalkerFemale from '../assets/remarks/female/jailwalker.wav'
 import jaywalkerFemale from '../assets/remarks/female/jaywalker.wav'
 import recklessWalkingFemale from '../assets/remarks/female/reckless-walking.wav'
-import { newRun, update, turn, directions, rankScores } from './simulation.js'
+import { newRun, advance, update, turn, directions, rankScores } from './simulation.js'
 import { dashboard, phone, windshield } from './cockpit.js'
 import { audioSystem } from './audio.js'
 import { world } from './world.js'
@@ -264,13 +264,11 @@ async function game() {
     const delta = Math.max(0, Math.min((time - last) / 1000, 0.15))
     last = time
     if (mode === 'running') {
-      for (let left = delta; left > 0; left -= 1 / 120) {
-        const reason = update(run, keys, Math.min(left, 1 / 120), events)
-        if (reason) {
-          finish(reason)
-          break
-        }
-      }
+      const reason = advance(run, delta, () => {
+        scene.mark(run)
+        return update(run, keys, events)
+      })
+      if (reason) finish(reason)
       if (mode === 'running') {
         handset.animate(delta)
         audio.throttle(run)
