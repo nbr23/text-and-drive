@@ -5,6 +5,8 @@ import { pedestrians } from './pedestrians.js'
 import { sunlight } from './sunset.js'
 import { vehicleFleet } from './vehicles.js'
 
+const alarmingOffset = 3.5
+
 function assignModels(models, actors) {
   for (const model of models) {
     if (!actors.includes(model.actor)) model.actor = null
@@ -15,6 +17,12 @@ function assignModels(models, actors) {
     model.actor = actor
     models.push(model)
   }
+}
+
+function secondsAway(run, person) {
+  const distance = person.z - run.z
+  if (distance < 0 || Math.abs(person.x - run.x) > alarmingOffset) return Infinity
+  return distance / Math.max(run.speed, 1)
 }
 
 function rearView(renderer, scene, mirror) {
@@ -133,7 +141,7 @@ export function world(canvas, walls, billboards, wardrobe, mirror) {
       for (const { group, pose, actor } of people) {
         group.visible = Boolean(actor && actor.z - run.z < forwardRange)
         if (!group.visible) continue
-        pose(actor, run.time)
+        pose(actor, run.time, secondsAway(run, actor))
         const place = blend(actor, run.lag)
         group.position.x += place('x') - actor.x
         group.position.z = -place('z')

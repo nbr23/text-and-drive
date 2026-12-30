@@ -42,7 +42,7 @@ test('each walk keeps a foot planted through the stride in both directions', () 
 })
 
 test('a pedestrian waiting at the curb stands still from the first frame', () => {
-  const [{ group, pose }] = pedestrians(1)
+  const [{ group, pose }] = pedestrians(1, () => 0.5)
   const person = { x: 8.2, z: 13, velocity: -1.5, wait: 1, hit: 0 }
   pose(person, 0)
   const initial = bounds(group)
@@ -52,7 +52,7 @@ test('a pedestrian waiting at the curb stands still from the first frame', () =>
 })
 
 test('walkers settle when blocked, turn around and reset when assigned to a new crossing', () => {
-  const [{ group, pose }] = pedestrians(1)
+  const [{ group, pose }] = pedestrians(1, () => 0.5)
   const person = { x: 2, z: 13, velocity: 1.5, hit: 0 }
   pose(person, 0)
   const initial = bounds(group)
@@ -69,4 +69,54 @@ test('walkers settle when blocked, turn around and reset when assigned to a new 
   assert.ok(bounds(group).max.y < 0.8)
   pose({ x: 2, z: 13, velocity: 1.5, hit: 0 }, 0)
   assert.deepEqual(bounds(group), initial)
+})
+
+test('some pedestrians throw their hands up only at the last moment', () => {
+  const reactions = pedestrians(maxPedestrians, () => 0.5).map(({ group, pose }) => {
+    const person = { x: 0, z: 13, velocity: 1.5, wait: 1, hit: 0 }
+    pose(person, 0, 3)
+    const calm = bounds(group)
+    pose(person, 0.5, 0.7)
+    const unaware = bounds(group)
+    pose(person, 1, 0.25)
+    const startled = bounds(group)
+    assert.ok(Math.abs(startled.min.y - calm.min.y) < 0.001)
+    return { early: unaware.max.z - calm.max.z, late: startled.max.z - calm.max.z }
+  })
+  assert.ok(reactions.every(({ early }) => Math.abs(early) < 0.05))
+  const startled = reactions.filter(({ late }) => late > 0.1)
+  assert.ok(startled.length >= 5 && startled.length < reactions.length)
+})
+
+test('phone users hold it in the hand that faces the car and never look up', () => {
+  for (const velocity of [-1.5, 1.5]) {
+    const phones = pedestrians(maxPedestrians, () => 0).flatMap(({ group, pose }) => {
+      const person = { x: 0, z: 13, velocity, wait: 1, hit: 0 }
+      pose(person, 0, 3)
+      const calm = bounds(group)
+      pose(person, 0.5, 0.25)
+      assert.deepEqual(bounds(group), calm)
+      const phone = group.getObjectByName('phone')
+      return phone ? [{ at: bounds(phone).getCenter(new T.Vector3()), group }] : []
+    })
+    assert.equal(phones.length, maxPedestrians)
+    for (const { at, group } of phones) {
+      assert.ok(at.y > 0.65)
+      assert.ok((at.x - group.position.x) * velocity > 0)
+      assert.ok(at.z - group.position.z > -0.05)
+    }
+  }
+})
+
+test('about one pedestrian in 46 is on the phone', () => {
+  const people = pedestrians(maxPedestrians, randomSource(12))
+  let phones = 0
+  for (let crossing = 0; crossing < 600; crossing++) {
+    for (const { group, pose } of people) {
+      pose({ x: 0, z: 13, velocity: 1.5, hit: 0 }, 0)
+      if (group.getObjectByName('phone')?.visible) phones++
+    }
+  }
+  const oneIn = people.length * 600 / phones
+  assert.ok(oneIn > 38 && oneIn < 56, `one in ${oneIn}`)
 })
