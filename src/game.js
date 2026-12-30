@@ -79,6 +79,12 @@ function formatDistance(meters) {
   return useMiles ? (meters / metersPerMile).toFixed(3) : String(meters)
 }
 
+function formatTimecode(time) {
+  const seconds = Math.round(time * 100) / 100
+  const minutes = String(Math.floor(seconds / 60)).padStart(2, '0')
+  return minutes + ':' + (seconds % 60).toFixed(2).padStart(5, '0')
+}
+
 function loadScores() {
   try {
     const scores = JSON.parse(localStorage.getItem(scoresKey) || '[]')
@@ -190,6 +196,7 @@ async function game() {
     last = 0
   function enter(next) {
     mode = document.body.dataset.mode = next
+    document.body.toggleAttribute('data-replay', Boolean(session.replaying) && next !== 'over')
     keys.clear()
     handset.reset()
     $('#remark').textContent = ''
@@ -320,6 +327,10 @@ async function game() {
     const distance = formatDistance(Math.floor(run.z))
     $('#distance').textContent = useMiles ? distance : distance.padStart(5, '0')
     $('#count').textContent = run.kills
+    if (session.replaying) {
+      $('#timecode').textContent = formatTimecode(run.time)
+      $('#replay-controls').style.setProperty('--progress', run.ticks / session.recording.ticks)
+    }
     if ($('#integrity').value !== run.health) {
       $('#integrity').value = run.health
       $('#percent').textContent = run.health + '%'

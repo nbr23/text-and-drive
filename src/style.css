@@ -198,6 +198,21 @@ main > * {
   opacity: 0;
   background: #fffedf;
 }
+[data-replay] #shade::before,
+[data-replay] #shade::after {
+  content: '';
+  position: absolute;
+}
+[data-replay] #shade::before {
+  inset: 0;
+  background: repeating-linear-gradient(#1321370a 0 3px, #0613291c 3px 4px);
+}
+[data-replay] #shade::after {
+  inset: calc(0.9 * var(--u));
+  border: max(2px, 0.2 * var(--u)) solid #fff9e8cc;
+  --corners: #000 2cqw, transparent 2cqw calc(100% - 2cqw), #000 0;
+  mask: linear-gradient(var(--corners)) intersect, linear-gradient(90deg, var(--corners));
+}
 header {
   top: calc(1.9 * var(--u));
   left: 2.2%;
@@ -340,6 +355,63 @@ body:is([data-mode='running'], [data-mode='paused'], [data-mode='impact']) #hud 
 #integrity::-moz-meter-bar {
   background: currentColor;
 }
+#dashcam {
+  display: none;
+}
+[data-replay] header {
+  display: grid;
+  grid-template-columns: max-content auto;
+}
+[data-replay] nav {
+  grid-area: 1 / 2 / 3;
+}
+[data-replay] #dashcam,
+[data-replay] #hud {
+  justify-content: space-between;
+  background: #0a0d14d9;
+}
+[data-replay] #dashcam {
+  display: flex;
+  align-items: center;
+  gap: 0.8em;
+  padding-right: 0.8em;
+  font: bold calc(1.5 * var(--u))/1 monospace;
+  text-transform: uppercase;
+}
+#dashcam strong {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  font: 400 1.3em/1 anton;
+  letter-spacing: 0.06em;
+  background: var(--hot);
+  color: #160d0b;
+  padding: 0.35em 0.55em;
+}
+#dashcam strong::before {
+  content: '';
+  border: 0.32em solid transparent;
+  border-right: 0;
+  border-left: 0.5em solid;
+}
+[data-mode='paused'] #dashcam strong::before {
+  border: solid;
+  border-width: 0 0.16em;
+  width: 0.16em;
+  height: 0.64em;
+}
+[data-replay] #hud {
+  padding: 0.5em 1em 0.5em 0;
+  border-top: 1px solid #fff9e83d;
+  font-size: calc(1.25 * var(--u));
+  transform: none;
+}
+[data-replay] #hud b {
+  font-size: 1.65em;
+}
+[data-replay] #count {
+  width: 2ch;
+}
 #title,
 h2 {
   font: 400 calc(9.6 * var(--u))/1.12 anton;
@@ -456,7 +528,7 @@ h2 {
   padding: 0 0.9em;
 }
 #copy-replay:not([hidden]) + button,
-#replay-controls button {
+#replay-controls button + button {
   border-left: 1px solid #fff9e84a;
 }
 #share button:hover,
@@ -470,9 +542,12 @@ h2 {
   height: calc(3.5 * var(--u));
   white-space: nowrap;
 }
-#replay-controls span {
-  padding: 0 1em;
-  color: #ffaf68;
+#replay-controls::before {
+  content: '';
+  position: absolute;
+  inset: auto 0 100%;
+  height: max(2px, 0.22em);
+  background: linear-gradient(to right, var(--hot) calc(100% * var(--progress, 0)), #fff9e85c 0);
 }
 #replay-speed {
   min-width: 4em;
