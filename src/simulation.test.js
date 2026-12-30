@@ -759,3 +759,16 @@ test('only one hand action runs at a time', () => {
   for (let i = 0; i < handActions.honk.ticks; i++) update(run, { steer: 0, brake: false })
   assert.ok(startAction(run, 'wipe'))
 })
+
+test('honking does nothing for the pedestrians ahead', () => {
+  const walks = [false, true].map((honk) => {
+    const run = emptyRoad(() => 0.5)
+    run.speed = 25
+    run.pedestrians = [-1.5, 0.3, 1.5].map((velocity) => ({ x: run.x + 0.4, z: 30, velocity, wait: 0, hit: 0 }))
+    if (honk) startAction(run, 'honk')
+    for (let i = 0; i < 240; i++) update(run, { steer: 0, brake: false })
+    return { pedestrians: run.pedestrians, kills: run.kills }
+  })
+  assert.equal(walks[1].kills, 1)
+  assert.deepEqual(walks[1], walks[0])
+})

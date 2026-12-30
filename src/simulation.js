@@ -118,7 +118,7 @@ export function turn(snake, direction) {
   return true
 }
 
-function isHandBusy({ busy }, hand) {
+export function isHandBusy({ busy }, hand) {
   return Boolean(busy) && handActions[busy.action].hand === hand
 }
 

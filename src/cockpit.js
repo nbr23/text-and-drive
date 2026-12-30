@@ -58,9 +58,9 @@ const stalkReach = [-30, 255]
 const wheelRim = 'M341 639 A526 522 0 0 1 1393 639 V820 H341 Z M422 597 Q578 214 875 235 Q1176 214 1287 594 L1190 581 L888 480 L511 583 Z'
 const rimOverFinger = 'M470 312 L484 294 L510 262 L540 235 L570 218 L600 250 L540 300 L480 322 Z'
 
-function wheelReach({ busy }) {
-  if (busy?.action !== 'wipe') return 0
-  const progress = 1 - busy.ticks / handActions.wipe.ticks
+export function handReach({ busy }, action) {
+  if (busy?.action !== action) return 0
+  const progress = 1 - busy.ticks / handActions[action].ticks
   return MathUtils.smoothstep(progress, 0, 0.3) * (1 - MathUtils.smoothstep(progress, 0.68, 1))
 }
 
@@ -102,7 +102,7 @@ export function dashboard(canvas, image, hand, { speedUnit, speedFactor, speedMa
     const odometer = String(183726 + Math.floor(run.z / odometerDivisor))
     dial(ctx, 1019, speedMax, run.speed * speedFactor, 4, speedUnit, odometer)
     if (Math.abs(run.steer) > 0.01) drawWheel(angle, wheel)
-    drawHand(angle, wheelReach(run))
+    drawHand(angle, handReach(run, 'wipe'))
     canvas.style.transform = `translateY(${Math.abs(shake) * 14}%)`
   }
 }

@@ -49,6 +49,8 @@ const soleLength = 27
 const soleCenter = 6
 const noticeSeconds = 0.6
 const panicSeconds = 0.3
+const honkedNoticeSeconds = 1.5
+const honkedPanicSeconds = 1.1
 const phoneChance = 1 / 46
 
 function step({ thigh, shin, foot }, phase, style, height, walking) {
@@ -105,13 +107,17 @@ function pedestrian(style, index, random, wardrobe) {
   const scale = height / (style.kid ? 188 : 180)
   const stride = style.stride * scale
   group.scale.setScalar(scale)
-  let lastActor, lastX, lastTime, yaw, phase, walking, alarm, phoneSide
+  let lastActor, lastX, lastTime, yaw, phase, walking, alarm, heardHonk, phoneSide
 
-  function pose(person, time, secondsAway = Infinity) {
+  function pose(person, time, secondsAway = Infinity, honking = false) {
     const { x, z, velocity, hit } = person
     const direction = Math.sign(velocity)
     const facing = direction * Math.PI / 2
-    const fright = style.jumpy ? 1 - smoothstep(secondsAway, panicSeconds, noticeSeconds) : 0
+    if (lastActor !== person) heardHonk = false
+    heardHonk ||= honking && secondsAway < honkedNoticeSeconds
+    const notice = heardHonk ? honkedNoticeSeconds : noticeSeconds
+    const panic = heardHonk ? honkedPanicSeconds : panicSeconds
+    const fright = style.jumpy ? 1 - smoothstep(secondsAway, panic, notice) : 0
     if (lastActor !== person) {
       phase = (index * 0.38) % 1
       yaw = facing

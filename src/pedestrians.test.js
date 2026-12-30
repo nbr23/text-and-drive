@@ -167,3 +167,17 @@ test('about a quarter of the crowd are children, and the same child never comes 
   const gaps = spots.map((spot, i) => (spots[(i + 1) % spots.length] - spot + crowdSize) % crowdSize)
   assert.ok(Math.min(...gaps) >= 3)
 })
+
+test('a honk makes jumpy pedestrians throw their hands up sooner, but only when the car is close', () => {
+  const raised = (honkAt) => pedestrians(crowdSize, () => 0.5).filter(({ group, pose }) => {
+    const person = { x: 0, z: 13, velocity: 1.5, wait: 1, hit: 0 }
+    pose(person, 0, 3)
+    const calm = bounds(group)
+    if (honkAt) pose(person, 0.5, honkAt, true)
+    pose(person, 1, 1)
+    return bounds(group).max.z - calm.max.z > 0.1
+  }).length
+  assert.equal(raised(), 0)
+  assert.equal(raised(2.5), 0)
+  assert.ok(raised(1.4) >= 5)
+})

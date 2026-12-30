@@ -126,7 +126,7 @@ export function world(canvas, walls, billboards, wardrobe, mirror) {
         group.visible = Boolean(actor && actor.z - run.z < forwardRange)
         if (!group.visible) continue
         silhouette.visible = Math.abs(actor.z - run.z) < shadowRange
-        pose(actor, run.time, secondsAway(run, actor))
+        pose(actor, run.time, secondsAway(run, actor), run.busy?.action === 'honk')
         const place = blend(actor, run.lag)
         group.position.x += place('x') - actor.x
         group.position.z -= place('z') - actor.z

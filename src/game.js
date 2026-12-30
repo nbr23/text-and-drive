@@ -22,12 +22,12 @@ import bitBusyHereFemale from '../assets/remarks/female/bit-busy-here.wav'
 import jailwalkerFemale from '../assets/remarks/female/jailwalker.wav'
 import jaywalkerFemale from '../assets/remarks/female/jaywalker.wav'
 import recklessWalkingFemale from '../assets/remarks/female/reckless-walking.wav'
-import { advance, directions, rankScores } from './simulation.js'
+import { advance, directions, isHandBusy, rankScores } from './simulation.js'
 import { recordRun, replayRun } from './replay.js'
 import {
   decodeReplay, decodeReplayLink, encodeReplay, maxPseudoLength, maxReplayBytes, replayLink,
 } from './replay-format.js'
-import { dashboard, phone, windshield } from './cockpit.js'
+import { dashboard, handReach, phone, windshield } from './cockpit.js'
 import { audioSystem } from './audio.js'
 import { loadWardrobe } from './wardrobe.js'
 import { world } from './world.js'
@@ -42,7 +42,7 @@ const roadUnits = useMiles
 const distanceUnit = useMiles ? 'mi' : 'm'
 const driverVoiceCount = 2
 const impactAlertSeconds = 1.5
-const actionKeys = { KeyE: 'wipe' }
+const actionKeys = { KeyE: 'wipe', KeyQ: 'honk' }
 const remarks = [
   ['Oopsie!', oopsie, oopsieFemale],
   ['Watch out!', watchOut, watchOutFemale],
@@ -388,17 +388,21 @@ async function game() {
       showResults(recording, scores, score, () => mode === 'over' && session.recording === recording)
     }, 760)
   }
+  function honk() {
+    audio.tone(400, 400, 0.65, 0.14, 'sawtooth')
+    audio.tone(500, 500, 0.65, 0.1, 'sawtooth')
+  }
   function runWipers() {
     glass.wipe(run.time)
     audio.wipe()
   }
   const events = {
     press: handset.press,
-    act: runWipers,
-    horn() {
-      audio.tone(400, 400, 0.65, 0.14, 'sawtooth')
-      audio.tone(500, 500, 0.65, 0.1, 'sawtooth')
+    act(action) {
+      if (action === 'wipe') runWipers()
+      else honk()
     },
+    horn: honk,
     scrape() {
       shake = 0.065
       impactUntil = run.time + impactAlertSeconds
@@ -430,8 +434,10 @@ async function game() {
     scene.draw(run, bounce)
     dash(run, bounce)
     $('#sky').style.transform = `translateX(${-run.steer * 5}%)`
+    const lunge = handReach(run, 'honk')
+    const sway = Math.sin(run.time * 3) * 0.4 + bounce * 35
     $('#phone').style.transform =
-      `rotate(${8 - run.steer * 3 + bounce * 36}deg) translateY(${Math.sin(run.time * 3) * 0.4 + bounce * 35}%)`
+      `translate(${lunge * -84}%, ${lunge * 12 + sway}%) rotate(${8 - run.steer * 3 + bounce * 36 - lunge * 20}deg) scale(${1 - lunge * 0.1})`
     $('#speed').textContent = Math.round(run.speed * roadUnits.speedFactor)
     const distance = formatDistance(Math.floor(run.z))
     $('#distance').textContent = useMiles ? distance : distance.padStart(5, '0')
@@ -547,12 +553,13 @@ async function game() {
     if (mode !== 'running' || session.replaying) return
     const action = actionKeys[e.code]
     if (action) {
-      if (!glass.isWiping() && session.act(action)) events.act(action)
+      if (action === 'wipe' && glass.isWiping()) return
+      if (session.act(action)) events.act(action)
       return
     }
     keys.add(e.code)
     const direction = directions[e.code]
-    if (run.snake && direction) {
+    if (run.snake && direction && !isHandBusy(run, 'phone')) {
       handset.press(direction)
       session.press(e.code)
     }
