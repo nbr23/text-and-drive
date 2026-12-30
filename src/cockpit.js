@@ -1,5 +1,5 @@
 import { MathUtils, Vector2 } from 'three'
-import { columns, rows } from './simulation.js'
+import { columns, handActions, rows, tickLength } from './simulation.js'
 import { surface } from './street.js'
 
 function dial(ctx, center, max, value, step, unit, odometer) {
@@ -52,28 +52,57 @@ function dial(ctx, center, max, value, step, unit, odometer) {
   ctx.restore()
 }
 
-export function dashboard(canvas, image, { speedUnit, speedFactor, speedMax, odometerDivisor }) {
+const wheelCenter = [884, 655]
+const grip = [500, 290]
+const stalkReach = [-30, 255]
+const wheelRim = 'M341 639 A526 522 0 0 1 1393 639 V820 H341 Z M422 597 Q578 214 875 235 Q1176 214 1287 594 L1190 581 L888 480 L511 583 Z'
+const rimOverFinger = 'M470 312 L484 294 L510 262 L540 235 L570 218 L600 250 L540 300 L480 322 Z'
+
+function wheelReach({ busy }) {
+  if (busy?.action !== 'wipe') return 0
+  const progress = 1 - busy.ticks / handActions.wipe.ticks
+  return MathUtils.smoothstep(progress, 0, 0.3) * (1 - MathUtils.smoothstep(progress, 0.68, 1))
+}
+
+export function dashboard(canvas, image, hand, { speedUnit, speedFactor, speedMax, odometerDivisor }) {
   canvas.width = image.width
   canvas.height = image.height
   const ctx = canvas.getContext('2d')
-  const wheel = new Path2D(
-    'M0 594 L210 462 Q295 276 415 247 L526 193 L543 226 Q777 57 1050 159 Q1382 264 1402 651 L1395 820 H0 Z M422 597 Q578 214 875 235 Q1176 214 1287 594 L1190 581 L888 480 L511 583 Z',
-  )
+  const wheel = new Path2D(wheelRim)
+  const fingerRim = new Path2D(rimOverFinger)
+  const held = new Vector2()
+  const center = new Vector2(...wheelCenter)
+
+  function drawWheel(angle, area) {
+    ctx.save()
+    ctx.translate(...wheelCenter)
+    ctx.rotate(angle)
+    ctx.translate(-center.x, -center.y)
+    ctx.clip(area, 'evenodd')
+    ctx.drawImage(image, 0, 0)
+    ctx.restore()
+  }
+
+  function drawHand(angle, reach) {
+    held.set(...grip).rotateAround(center, angle * (1 - reach))
+    const { width, height } = canvas
+    ctx.save()
+    ctx.translate(stalkReach[0] * reach, height + stalkReach[1] * reach)
+    ctx.scale(held.x / grip[0], (height - held.y) / (height - grip[1]))
+    ctx.drawImage(hand, 0, -height, width, height)
+    ctx.restore()
+    if (reach < 0.25) drawWheel(angle, fingerRim)
+  }
+
   return (run, shake) => {
+    const angle = run.steer * 0.117
     ctx.clearRect(0, 0, canvas.width, canvas.height)
     ctx.drawImage(image, 0, 0)
     dial(ctx, 766, 8, run.rpm / 1000, 0.25, 'x1000 r/min')
     const odometer = String(183726 + Math.floor(run.z / odometerDivisor))
     dial(ctx, 1019, speedMax, run.speed * speedFactor, 4, speedUnit, odometer)
-    if (Math.abs(run.steer) > 0.01) {
-      ctx.save()
-      ctx.translate(884, 655)
-      ctx.rotate(run.steer * 0.117)
-      ctx.translate(-884, -655)
-      ctx.clip(wheel, 'evenodd')
-      ctx.drawImage(image, 0, 0)
-      ctx.restore()
-    }
+    if (Math.abs(run.steer) > 0.01) drawWheel(angle, wheel)
+    drawHand(angle, wheelReach(run))
     canvas.style.transform = `translateY(${Math.abs(shake) * 14}%)`
   }
 }
@@ -233,6 +262,9 @@ function drawScreen(ctx, snake) {
   for (let i = 0; i < 448; i += 4) ctx.fillRect(0, i, 460, 1)
 }
 
+const autoWipeDelay = 2.6
+const wipeSeconds = handActions.wipe.ticks * tickLength
+
 function grainImage(light, dark) {
   const grain = surface(200, 200)
   for (let i = 0; i < 40000; i++) {
@@ -250,9 +282,11 @@ export function windshield(canvas) {
   style.setProperty('--grain', grainImage(0.02, 0.035))
   style.setProperty('--replay-grain', grainImage(0.052, 0.094))
   const stains = surface(1600, 900)
-  let wipeAt = Infinity
+  let wipedAt = -Infinity
+  let autoWipeAt = Infinity
   function clear() {
-    wipeAt = Infinity
+    wipedAt = -Infinity
+    autoWipeAt = Infinity
     stains.clearRect(0, 0, 1600, 900)
     paint()
   }
@@ -266,14 +300,24 @@ export function windshield(canvas) {
     ctx.fillRect(0, 0, 1600, 900)
   }
   function blood(x, y, scale, time) {
-    wipeAt = time + 2.6
+    autoWipeAt = time + autoWipeDelay
     splatter(stains, x, y, scale)
     paint()
     ctx.drawImage(stains.canvas, 0, 0)
   }
+  function isWiping() {
+    return wipedAt !== -Infinity
+  }
+  function isWipeDue(time) {
+    return !isWiping() && time >= autoWipeAt
+  }
   function wipe(time) {
-    if (time < wipeAt) return
-    const phase = Math.min(1, (time - wipeAt) / 1.12)
+    wipedAt = time
+    autoWipeAt = Infinity
+  }
+  function animate(time) {
+    if (!isWiping()) return
+    const phase = Math.min(1, (time - wipedAt) / wipeSeconds)
     const angle = Math.PI + 2.37 * Math.sin(phase * Math.PI) ** 2
     paint()
     for (const x of [550, 1020]) {
@@ -287,7 +331,7 @@ export function windshield(canvas) {
     }
     ctx.drawImage(stains.canvas, 0, 0)
     if (phase === 1) {
-      wipeAt = Infinity
+      wipedAt = -Infinity
       return
     }
     for (const x of [550, 1020]) {
@@ -353,5 +397,5 @@ export function windshield(canvas) {
     }
   }
   clear()
-  return { blood, crack, clear, wipe }
+  return { blood, crack, clear, wipe, isWiping, isWipeDue, animate }
 }

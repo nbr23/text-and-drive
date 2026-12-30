@@ -1,4 +1,5 @@
-import dashURL from '../assets/dash.png'
+import dashURL from '../assets/dash-empty.png'
+import wheelHandURL from '../assets/wheel-hand.png'
 import phoneURL from '../assets/phone.png'
 import skyURL from '../assets/sky.png'
 import wallsURL from '../assets/block.png'
@@ -41,6 +42,7 @@ const roadUnits = useMiles
 const distanceUnit = useMiles ? 'mi' : 'm'
 const driverVoiceCount = 2
 const impactAlertSeconds = 1.5
+const actionKeys = { KeyE: 'wipe' }
 const remarks = [
   ['Oopsie!', oopsie, oopsieFemale],
   ['Watch out!', watchOut, watchOutFemale],
@@ -240,8 +242,9 @@ async function game() {
     tease = (tease + 1 + Math.floor(Math.random() * (loadingLines.length - 1))) % loadingLines.length
     $('#status').textContent = loadingLines[tease]
   }, 1100)
-  const [dashImage, walls, phoneImage, billboards, wardrobe] = await Promise.all([
+  const [dashImage, wheelHand, walls, phoneImage, billboards, wardrobe] = await Promise.all([
     load(dashURL),
+    load(wheelHandURL),
     load(wallsURL),
     load(phoneURL),
     load(billboardsURL),
@@ -254,7 +257,7 @@ async function game() {
     document.fonts.load('94px anton'),
   ]).finally(() => clearInterval(teaser))
   const scene = world($('#world'), walls, billboards, wardrobe, $('#mirror canvas'))
-  const dash = dashboard($('#dash'), dashImage, roadUnits)
+  const dash = dashboard($('#dash'), dashImage, wheelHand, roadUnits)
   const glass = windshield($('#glass'))
   const handset = phone($('#phone'), phoneImage)
   const audio = audioSystem(remarks.flatMap(([, ...clips]) => clips))
@@ -385,8 +388,13 @@ async function game() {
       showResults(recording, scores, score, () => mode === 'over' && session.recording === recording)
     }, 760)
   }
+  function runWipers() {
+    glass.wipe(run.time)
+    audio.wipe()
+  }
   const events = {
     press: handset.press,
+    act: runWipers,
     horn() {
       audio.tone(400, 400, 0.65, 0.14, 'sawtooth')
       audio.tone(500, 500, 0.65, 0.1, 'sawtooth')
@@ -415,7 +423,10 @@ async function game() {
   }
   function render() {
     const bounce = Math.sin(performance.now() * 0.092) * shake
-    if (mode === 'running') glass.wipe(run.time)
+    if (mode === 'running') {
+      if (glass.isWipeDue(run.time)) runWipers()
+      glass.animate(run.time)
+    }
     scene.draw(run, bounce)
     dash(run, bounce)
     $('#sky').style.transform = `translateX(${-run.steer * 5}%)`
@@ -534,6 +545,11 @@ async function game() {
     if (e.code === 'KeyF') return fullscreen()
     if (e.code === 'Enter' || (mode !== 'running' && e.code === 'Space')) return start()
     if (mode !== 'running' || session.replaying) return
+    const action = actionKeys[e.code]
+    if (action) {
+      if (!glass.isWiping() && session.act(action)) events.act(action)
+      return
+    }
     keys.add(e.code)
     const direction = directions[e.code]
     if (run.snake && direction) {

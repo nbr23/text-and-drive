@@ -1,5 +1,6 @@
 const referenceRPM = 2400
 const masterVolume = 0.45
+const wipeStroke = 0.4
 
 function speedFactor(speed, start, full) {
   return Math.min(1, Math.max(0, (speed - start) / (full - start)))
@@ -158,6 +159,21 @@ export function audioSystem(remarkClips) {
     burst.source.start(now, Math.random() * (noise.duration - length), length)
   }
 
+  function wipe() {
+    if (!context) return
+    for (const [delay, pitch] of [[0, 1500], [wipeStroke, 1150]]) {
+      const start = context.currentTime + delay
+      const { source, cutoff, gain } = filteredSource(noise, pitch)
+      cutoff.setValueAtTime(pitch * 0.6, start)
+      cutoff.linearRampToValueAtTime(pitch, start + wipeStroke * 0.6)
+      gain.setValueAtTime(0, start)
+      gain.linearRampToValueAtTime(0.2, start + wipeStroke * 0.35)
+      gain.linearRampToValueAtTime(0, start + wipeStroke)
+      source.start(start, Math.random() * (noise.duration - wipeStroke), wipeStroke)
+    }
+    tone(85, 60, 0.14, 0.16, 'sine')
+  }
+
   function speak(index) {
     const buffer = remarks[index]
     if (muted || voice || !buffer) return buffer?.duration ?? 0
@@ -184,5 +200,5 @@ export function audioSystem(remarkClips) {
     return muted
   }
 
-  return { start, throttle, tone, impact, speak, stopSpeaking, toggle }
+  return { start, throttle, tone, impact, wipe, speak, stopSpeaking, toggle }
 }
