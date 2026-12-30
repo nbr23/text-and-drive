@@ -18,6 +18,14 @@ async function webp(path) {
   return image.resize(width / 2).webp({ quality: 80 }).toBuffer()
 }
 
+async function mp3(path) {
+  const { stdout } = await run('ffmpeg', [
+    '-hide_banner', '-loglevel', 'error', '-i', path,
+    '-c:a', 'libmp3lame', '-b:a', '48k', '-fflags', '+bitexact', '-f', 'mp3', 'pipe:1',
+  ], { encoding: 'buffer' })
+  return stdout
+}
+
 const options = {
   entryPoints: [entryPoint],
   bundle: true,
@@ -39,6 +47,19 @@ const options = {
   ],
 }
 
+const standaloneOptions = {
+  ...options,
+  plugins: [
+    ...options.plugins,
+    {
+      name: 'audio',
+      setup(builder) {
+        builder.onLoad({ filter: /\.wav$/ }, async ({ path }) => ({ contents: await mp3(path), loader: 'binary' }))
+      },
+    },
+  ],
+}
+
 const webOptions = {
   ...options,
   outdir: 'dist',
@@ -52,7 +73,7 @@ const webOptions = {
         builder.onResolve({ filter: /\.(png|wav)$/ }, ({ path, resolveDir }) => {
           const source = resolve(resolveDir, path)
           return {
-            path: source.replace(/\.png$/, '.webp').replace(/\.wav$/, '.ogg'),
+            path: source.replace(/\.png$/, '.webp').replace(/\.wav$/, '.mp3'),
             namespace: 'web-assets',
             pluginData: source,
           }
@@ -61,13 +82,10 @@ const webOptions = {
           contents: await webp(pluginData),
           loader: 'file',
         }))
-        builder.onLoad({ filter: /\.ogg$/, namespace: 'web-assets' }, async ({ pluginData }) => {
-          const { stdout } = await run('ffmpeg', [
-            '-hide_banner', '-loglevel', 'error', '-i', pluginData,
-            '-c:a', 'libopus', '-b:a', '32k', '-fflags', '+bitexact', '-f', 'ogg', 'pipe:1',
-          ], { encoding: 'buffer' })
-          return { contents: stdout, loader: 'file' }
-        })
+        builder.onLoad({ filter: /\.mp3$/, namespace: 'web-assets' }, async ({ pluginData }) => ({
+          contents: await mp3(pluginData),
+          loader: 'file',
+        }))
       },
     },
   ],
@@ -175,5 +193,5 @@ if (process.argv.includes('--dev')) {
 } else if (process.argv.includes('--web')) {
   await writeFile('dist/index.html', await renderPage(await build(webOptions), '', 'dist'))
 } else {
-  await writeFile('index.html', await renderPage(await build(options)))
+  await writeFile('index.html', await renderPage(await build(standaloneOptions)))
 }
