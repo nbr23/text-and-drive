@@ -14,10 +14,9 @@ const child = {
   kid: true,
 }
 
-const cast = [
+const adults = [
   { ...man, outfit: 'tracksuit', jumpy: true, height: 188, beard: true, top: 'track' },
   { ...woman, outfit: 'coral-tee', jumpy: true, height: 162, cut: 'pony', top: 'tee', bag: 'black' },
-  { ...child, outfit: 'striped-boy', height: 119, hat: 'cap', hatColor: 'blue', top: 'tee', shorts: true, pack: 'red' },
   { ...broad, outfit: 'burgundy-polo', jumpy: true, height: 181, beard: true, hat: 'cap', hatColor: 'cream', top: 'polo', shorts: true },
   { ...woman, outfit: 'mustard-jacket', jumpy: true, height: 175, cut: 'bun', top: 'jacket', shoe: 'leather', bag: 'brown' },
   { ...man, outfit: 'office-tie', height: 197, waist: 32, top: 'tie', shoe: 'leather' },
@@ -27,7 +26,6 @@ const cast = [
   { ...woman, outfit: 'magenta-track', height: 169, cut: 'bob', top: 'track' },
   { ...man, outfit: 'road-worker', jumpy: true, moustache: true, height: 177, chest: 46, waist: 42, depth: 31, neck: 7.4, hat: 'hardhat', hatColor: 'yellow',
     top: 'vest', shoe: 'boot' },
-  { ...child, outfit: 'pink-hoodie-girl', height: 132, cut: 'puffs', top: 'hoodie', pack: 'teal' },
   { ...man, outfit: 'olive-jacket', jumpy: true, height: 168, stride: 125, swing: 0.21, stoop: 0.15, cut: 'bald', top: 'jacket', shoe: 'leather' },
   { ...woman, outfit: 'teal-runner', height: 181, swing: 0.44, cut: 'pony', top: 'sport', shorts: true },
   { ...broad, outfit: 'sand-tee', height: 192, cut: 'bald', beard: true, top: 'tee' },
@@ -35,6 +33,14 @@ const cast = [
     top: 'jacket', shoe: 'leather', bag: 'black' },
   { ...man, outfit: 'red-hoodie', height: 182, top: 'hoodie', pack: 'navy' },
 ]
+
+const children = [
+  { ...child, outfit: 'striped-boy', height: 119, hat: 'cap', hatColor: 'blue', top: 'tee', shorts: true, pack: 'red' },
+  { ...child, outfit: 'pink-hoodie-girl', height: 132, cut: 'puffs', top: 'hoodie', pack: 'teal' },
+]
+
+const childShare = 1 / 4
+export const crowdSize = Math.round(adults.length / (1 - childShare))
 
 const { smoothstep, damp, lerp } = T.MathUtils
 const legLength = 84
@@ -157,13 +163,21 @@ function pedestrian(style, index, random, wardrobe) {
   return { group, pose, shadow, map, wear }
 }
 
-export function pedestrians(count, random = Math.random, wardrobe) {
-  const people = Array.from({ length: count }, (_, i) => pedestrian(cast[i % cast.length], i, random, wardrobe))
-  for (let i = people.length - 1; i > 0; i--) {
+function shuffle(list, random) {
+  for (let i = list.length - 1; i > 0; i--) {
     const other = Math.floor(random() * (i + 1))
-    const person = people[i]
-    people[i] = people[other]
-    people[other] = person
+    const item = list[i]
+    list[i] = list[other]
+    list[other] = item
   }
-  return people
+  return list
+}
+
+export function pedestrians(count, random = Math.random, wardrobe) {
+  const childCount = Math.round(count * childShare)
+  const crowd = shuffle(Array.from({ length: count - childCount }, (_, i) => adults[i % adults.length]), random)
+  for (let i = 0; i < childCount; i++) {
+    crowd.splice(Math.floor((i + 0.5) * count / childCount), 0, children[i % children.length])
+  }
+  return crowd.map((style, i) => pedestrian(style, i, random, wardrobe))
 }

@@ -339,14 +339,22 @@ function dress({ outfit, hatColor, pack, bag }, wardrobe) {
   return atlas(wardrobe.outfits[outfit], extras)
 }
 
+const tailored = new WeakMap()
+
+function tailor(style, wardrobe) {
+  if (!tailored.has(style)) {
+    tailored.set(style, { geometry: sculpt(style), map: wardrobe ? dress(style, wardrobe) : null })
+  }
+  return tailored.get(style)
+}
+
 export function figure(style, wardrobe) {
   const { bones, ...joints } = skeleton(style)
-  const geometry = sculpt(style)
+  const { geometry, map } = tailor(style, wardrobe)
   const ground = { value: 0 }
   const skin = new T.Skeleton(bones)
   joints.hips.updateMatrixWorld(true)
   skin.calculateInverses()
-  const map = wardrobe ? dress(style, wardrobe) : null
   const { uniforms, wear } = dyeing(style)
   const meshes = [sunsetMaterial(map, uniforms), shadowMaterial(ground)].map((material) => {
     const mesh = new T.SkinnedMesh(geometry, material)

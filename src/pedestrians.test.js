@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import { maxPedestrians, randomSource } from './simulation.js'
-import { pedestrians } from './pedestrians.js'
+import { crowdSize, pedestrians } from './pedestrians.js'
 
 function bounds(group) {
   group.updateMatrixWorld(true)
@@ -144,15 +144,26 @@ test('hit pedestrians land limp in varied poses, touching the road without sinki
 })
 
 test('clothes, features, bags and hats vary, with the most outfits for children', () => {
-  const people = pedestrians(16, () => 0.5).map(({ group, pose, wear }) => {
+  const people = pedestrians(crowdSize, () => 0.5).map(({ group, pose, wear }) => {
     pose({ x: 0, z: 13, velocity: 1.5, hit: 0 }, 0)
     const counts = []
     wear((count) => counts.push(count) && 0)
     const [outfits, features, bags, hats] = counts
     return { child: bounds(group).max.y < 1.4, outfits, features, bags, hats }
   })
-  assert.equal(people.filter(({ child }) => child).length, 2)
   assert.ok(people.every(({ child, outfits, features }) => outfits >= (child ? 5 : 4) && features >= 4))
-  assert.equal(people.filter(({ bags }) => bags >= 4).length, 7)
-  assert.equal(people.filter(({ hats }) => hats >= 4).length, 4)
+  assert.equal(people.filter(({ bags }) => bags >= 4).length, 10)
+  assert.equal(people.filter(({ hats }) => hats >= 4).length, 6)
+})
+
+test('about a quarter of the crowd are children, and the same child never comes up twice in a row', () => {
+  assert.ok(crowdSize >= maxPedestrians)
+  const heights = pedestrians(crowdSize, randomSource(3)).map(({ group, pose }) => {
+    pose({ x: 0, z: 13, velocity: 1.5, hit: 0 }, 0)
+    return bounds(group).max.y
+  })
+  const spots = heights.flatMap((height, i) => height < 1.45 ? [i] : [])
+  assert.ok(Math.abs(spots.length / crowdSize - 0.25) < 0.03)
+  const gaps = spots.map((spot, i) => (spots[(i + 1) % spots.length] - spot + crowdSize) % crowdSize)
+  assert.ok(Math.min(...gaps) >= 3)
 })

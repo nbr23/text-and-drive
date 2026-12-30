@@ -1,7 +1,7 @@
 import * as T from 'three'
-import { followerSpeed, forwardRange, maxPedestrians, maxTraffic, mirrorRange, playerHalfLength, tickLength, vehicleSizes } from './simulation.js'
+import { followerSpeed, forwardRange, maxTraffic, mirrorRange, playerHalfLength, tickLength, vehicleSizes } from './simulation.js'
 import { streets } from './street.js'
-import { pedestrians } from './pedestrians.js'
+import { crowdSize, pedestrians } from './pedestrians.js'
 import { sunlight } from './sunset.js'
 import { vehicleFleet } from './vehicles.js'
 
@@ -74,7 +74,7 @@ export function world(canvas, walls, billboards, wardrobe, mirror) {
   const followerReach = playerHalfLength + vehicleSizes[follower.name].length / 2
   const cars = Array.from({ length: maxTraffic }, () => new T.Group())
   const positionStreet = streets(scene, walls, billboards, fleet)
-  const people = pedestrians(maxPedestrians, Math.random, wardrobe)
+  const people = pedestrians(crowdSize, Math.random, wardrobe)
   const { mark, blend } = tickBlend()
   scene.add(follower, ...cars, ...people.map((p) => p.group))
   const shadows = new T.InstancedMesh(
