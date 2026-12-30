@@ -212,3 +212,37 @@ test('imports reject truncated, incompatible, unfinished and impossible recordin
   bytes.fill(255, 5, 9)
   assert.throws(() => decodeReplay(bytes), /limits/)
 })
+
+test('replays reproduce wiping and honking, and reject actions while a hand is busy', async () => {
+  const keys = new Set()
+  const live = recordRun(keys, { seed: 3 })
+  const accepted = []
+  const { result } = finish(live, tickLength, (tick) => {
+    if (tick === 30) keys.add('KeyD')
+    if (tick === 40) accepted.push(live.act('wipe'), live.act('honk'))
+    if (tick === 90) keys.clear()
+    if (tick === 200) accepted.push(live.act('honk'))
+    if (tick === 210) live.press('ArrowUp')
+    if (tick === 280) live.press('ArrowUp')
+  })
+  assert.deepEqual(accepted, [true, false, true])
+  assert.deepEqual(live.recording.inputs, [
+    { tick: 30, steer: 1, brake: false },
+    { tick: 40, action: 'wipe' },
+    { tick: 90, steer: 0, brake: false },
+    { tick: 200, action: 'honk' },
+    { tick: 280, turn: 'ArrowUp' },
+  ])
+  const playback = replayRun(await share(live.recording))
+  assert.deepEqual(finish(playback, 1 / 60).result, result)
+  assert.deepEqual(playback.run, { ...live.run, lag: playback.run.lag, random: playback.run.random })
+  const inputs = live.recording.inputs.toSpliced(2, 0, { tick: 50, action: 'honk' })
+  assert.throws(() => finish(replayRun({ ...live.recording, inputs }), tickLength), /action/)
+})
+
+test('a replay shared before wipers and horn existed plays back to the same result', async () => {
+  const recording = await decodeReplayLink('#replay=AwAAEJIAAAOHAAkDT0xEggXhA4YKhwrkCIEKiAWACuED')
+  assert.equal(recording.pseudo, 'OLD')
+  const { result } = finish(replayRun(recording), tickLength)
+  assert.deepEqual(result, { ending: 'snake', ticks: 903, score: 0, distance: 74.10983632540068, kills: 2 })
+})

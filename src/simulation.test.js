@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   newSnake, newRun, advance, drivingInput, update, turn, stepSnake, directions, lanes, blockLength, crosswalk,
   guardrailX, forwardRange, mirrorRange, randomSource, rankScores, tickLength, vehicleSizes,
+  handActions, startAction, turnSnake,
 } from './simulation.js'
 
 function emptyRoad(random) {
@@ -721,4 +722,40 @@ test('a run can be recreated from its seed and different seeds diverge', () => {
   for (const read of [(run) => run.followingDistance, (run) => run.pedestrians[0].x, (run) => run.random.food()]) {
     assert.equal(new Set(openings.map(read)).size, openings.length)
   }
+})
+
+test('wiping ignores steering until the hand returns, but braking and Snake still work', () => {
+  const run = newRun({ seed: 1 })
+  run.speed = 20
+  const input = { steer: 1, brake: true }
+  assert.ok(startAction(run, 'wipe'))
+  assert.ok(turnSnake(run, directions.ArrowUp))
+  for (let i = 0; i < handActions.wipe.ticks; i++) update(run, input)
+  assert.equal(run.steer, 0)
+  assert.equal(run.x, lanes[2])
+  assert.ok(run.speed < 20 - 13 * 0.75)
+  update(run, input)
+  assert.ok(run.steer > 0)
+})
+
+test('honking ignores Snake turns until the hand returns, but steering and the snake keep moving', () => {
+  const run = newRun({ seed: 1 })
+  run.snake.timer = 0
+  const [head] = run.snake.body
+  assert.ok(startAction(run, 'honk'))
+  for (let i = 0; i < handActions.honk.ticks; i++) {
+    assert.equal(turnSnake(run, directions.ArrowUp), false)
+    update(run, { steer: 1, brake: false })
+  }
+  assert.ok(run.steer > 0.9)
+  assert.ok(run.snake.body[0][0] > head[0])
+  assert.ok(turnSnake(run, directions.ArrowUp))
+})
+
+test('only one hand action runs at a time', () => {
+  const run = newRun({ seed: 1 })
+  assert.ok(startAction(run, 'honk'))
+  assert.equal(startAction(run, 'wipe'), false)
+  for (let i = 0; i < handActions.honk.ticks; i++) update(run, { steer: 0, brake: false })
+  assert.ok(startAction(run, 'wipe'))
 })

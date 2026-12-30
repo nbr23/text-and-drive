@@ -2,7 +2,9 @@ import { replayRun, rulesVersion } from './replay.js'
 import { tickLength } from './simulation.js'
 
 const turns = ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft']
+const actions = ['wipe', 'honk']
 const firstTurn = 6
+const firstAction = firstTurn + turns.length
 const headerSize = 12
 const maxInputs = 65535
 const maxTicks = 3600 / tickLength
@@ -14,6 +16,12 @@ function checkLimits(ticks, count) {
   if (!Number.isInteger(ticks) || ticks < 1 || ticks > maxTicks || count > maxInputs) {
     throw new Error('Replay exceeds the supported limits')
   }
+}
+
+function inputCode({ turn, action, steer, brake }) {
+  if (turn) return firstTurn + turns.indexOf(turn)
+  if (action) return firstAction + actions.indexOf(action)
+  return steer + 1 + (brake ? 3 : 0)
 }
 
 function checkPseudo(pseudo) {
@@ -37,10 +45,10 @@ export function encodeReplay({ rulesVersion, seed, ticks, inputs, pseudo = '' },
   let index = inputStart + (split ? inputs.length : 0)
   let previous = 0
   for (const [i, input] of inputs.entries()) {
-    const action = input.turn ? firstTurn + turns.indexOf(input.turn) : input.steer + 1 + (input.brake ? 3 : 0)
+    const code = inputCode(input)
     let value = input.tick - previous
-    if (split) bytes[inputStart + i] = action
-    else value = (value << 4) | action
+    if (split) bytes[inputStart + i] = code
+    else value = (value << 4) | code
     previous = input.tick
     while (value >= 128) {
       bytes[index++] = (value & 127) | 128
@@ -79,16 +87,18 @@ export function decodeReplay(bytes, split = false) {
     } while (byte & 128)
     if (shift > 7 && byte === 0) throw new Error('Invalid replay input')
     tick += split ? value : value >>> 4
-    const action = split ? bytes[inputStart + i] : value & 15
-    if (tick >= ticks || action >= firstTurn + turns.length) throw new Error('Invalid replay input')
+    const code = split ? bytes[inputStart + i] : value & 15
+    if (tick >= ticks || code >= firstAction + actions.length) throw new Error('Invalid replay input')
     const previous = inputs.at(-1)
-    if (tick === previous?.tick && !previous.turn) throw new Error('Invalid input order')
-    if (action < firstTurn) {
-      if (action === driving) throw new Error('Redundant driving input')
-      driving = action
-      inputs.push({ tick, steer: action % 3 - 1, brake: action >= 3 })
+    if (tick === previous?.tick && !previous.turn && !previous.action) throw new Error('Invalid input order')
+    if (code < firstTurn) {
+      if (code === driving) throw new Error('Redundant driving input')
+      driving = code
+      inputs.push({ tick, steer: code % 3 - 1, brake: code >= 3 })
+    } else if (code < firstAction) {
+      inputs.push({ tick, turn: turns[code - firstTurn] })
     } else {
-      inputs.push({ tick, turn: turns[action - firstTurn] })
+      inputs.push({ tick, action: actions[code - firstAction] })
     }
   }
   if (index !== bytes.length) throw new Error('Unexpected trailing replay data')

@@ -55,6 +55,10 @@ const trafficPlan = [
   { x: lanes[1], start: 31, velocity: -12 },
   { x: lanes[3], start: 38, velocity: 11 },
 ]
+export const handActions = {
+  wipe: { hand: 'wheel', ticks: Math.round(0.8 / tickLength) },
+  honk: { hand: 'phone', ticks: Math.round(0.6 / tickLength) },
+}
 export const directions = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowRight: [1, 0], ArrowLeft: [-1, 0] }
 
 export function randomSource(seed) {
@@ -114,6 +118,20 @@ export function turn(snake, direction) {
   return true
 }
 
+function isHandBusy({ busy }, hand) {
+  return Boolean(busy) && handActions[busy.action].hand === hand
+}
+
+export function startAction(run, action) {
+  if (run.busy) return false
+  run.busy = { action, ticks: handActions[action].ticks }
+  return true
+}
+
+export function turnSnake(run, direction) {
+  return !isHandBusy(run, 'phone') && turn(run.snake, direction)
+}
+
 export function stepSnake(snake, random) {
   snake.direction = snake.turns.shift() ?? snake.direction
   const [dx, dy] = snake.direction
@@ -149,6 +167,7 @@ export function newRun({ debug = false, seed = freshSeed(), random } = {}) {
     rpm: 0,
     engineLoad: 0,
     steer: 0,
+    busy: null,
     time: 0,
     brake: false,
     brakeDive: 0,
@@ -445,7 +464,9 @@ export function update(run, { steer, brake }, events = {}) {
   run.ticks++
   run.time += dt
   run.brake = brake
-  run.steer += (steer - run.steer) * (1 - Math.exp(-10 * dt))
+  const wheelTurn = isHandBusy(run, 'wheel') ? 0 : steer
+  run.steer += (wheelTurn - run.steer) * (1 - Math.exp(-10 * dt))
+  if (run.busy && --run.busy.ticks === 0) run.busy = null
   const topSpeed = Math.min(37, 24 + run.z * 0.006)
   run.speed = Math.max(0, Math.min(topSpeed, run.speed + dt * (run.brake ? -13 : 5.2 - 0.09 * run.speed)))
   updateBrakeDive(run, dt)

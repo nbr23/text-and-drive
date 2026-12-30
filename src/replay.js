@@ -1,4 +1,4 @@
-import { directions, drivingInput, newRun, turn, update } from './simulation.js'
+import { directions, drivingInput, newRun, startAction, turnSnake, update } from './simulation.js'
 
 export const rulesVersion = 3
 
@@ -8,9 +8,15 @@ export function recordRun(keys, { seed, debug } = {}) {
   let previous = { steer: 0, brake: false }
 
   function press(code) {
-    if (run.snake && turn(run.snake, directions[code])) {
+    if (run.snake && turnSnake(run, directions[code])) {
       recording.inputs.push({ tick: run.ticks, turn: code })
     }
+  }
+
+  function act(action) {
+    if (!startAction(run, action)) return false
+    recording?.inputs.push({ tick: run.ticks, action })
+    return true
   }
 
   function step(events) {
@@ -24,7 +30,7 @@ export function recordRun(keys, { seed, debug } = {}) {
     return ending
   }
 
-  return { run, recording, press, step }
+  return { run, recording, press, act, step }
 }
 
 export function replayRun(recording) {
@@ -40,8 +46,11 @@ export function replayRun(recording) {
       const change = inputs[index++]
       if (change.turn) {
         const direction = directions[change.turn]
-        if (!turn(run.snake, direction)) throw new Error('Invalid replay turn')
+        if (!turnSnake(run, direction)) throw new Error('Invalid replay turn')
         events?.press?.(direction)
+      } else if (change.action) {
+        if (!startAction(run, change.action)) throw new Error('Invalid replay action')
+        events?.act?.(change.action)
       } else {
         input = change
       }
