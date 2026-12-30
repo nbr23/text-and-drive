@@ -11,8 +11,11 @@ const stylesheet = 'src/style.css'
 const template = 'src/index.html'
 const run = promisify(execFile)
 
-function webp(path) {
-  return sharp(path).webp({ quality: 92 }).toBuffer()
+async function webp(path) {
+  const image = sharp(path)
+  if (!path.includes('/pedestrians/')) return image.webp({ quality: 92 }).toBuffer()
+  const { width } = await image.metadata()
+  return image.resize(width / 2).webp({ quality: 80 }).toBuffer()
 }
 
 const options = {

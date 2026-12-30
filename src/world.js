@@ -2,6 +2,7 @@ import * as T from 'three'
 import { followerSpeed, forwardRange, maxPedestrians, maxTraffic, mirrorRange, playerHalfLength, tickLength, vehicleSizes } from './simulation.js'
 import { streets } from './street.js'
 import { pedestrians } from './pedestrians.js'
+import { sunlight } from './sunset.js'
 import { vehicleFleet } from './vehicles.js'
 
 function assignModels(models, actors) {
@@ -50,13 +51,13 @@ function tickBlend() {
   return { mark, blend }
 }
 
-export function world(canvas, walls, billboards, mirror) {
-  const renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true })
+export function world(canvas, walls, billboards, wardrobe, mirror) {
+  const renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true, stencil: true })
   const camera = new T.PerspectiveCamera(62, 1, 0.08, forwardRange)
   const scene = new T.Scene()
   scene.fog = new T.FogExp2(0xf1bb98, 0.009)
   const sun = new T.DirectionalLight(0xffb36a, 6)
-  sun.position.set(0.22, 0.55, -1)
+  sun.position.copy(sunlight)
   scene.add(sun, new T.HemisphereLight(0xffe8e0, 0xa48ca0, 3.15))
   const fleet = vehicleFleet()
   const drawMirror = rearView(renderer, scene, mirror)
@@ -64,20 +65,20 @@ export function world(canvas, walls, billboards, mirror) {
   const followerReach = playerHalfLength + vehicleSizes[follower.name].length / 2
   const cars = Array.from({ length: maxTraffic }, () => new T.Group())
   const positionStreet = streets(scene, walls, billboards, fleet)
-  const people = pedestrians(maxPedestrians)
+  const people = pedestrians(maxPedestrians, Math.random, wardrobe)
   const { mark, blend } = tickBlend()
   scene.add(follower, ...cars, ...people.map((p) => p.group))
   const shadows = new T.InstancedMesh(
     new T.CircleGeometry(1, 16),
     new T.MeshBasicMaterial({ color: 0x190f15, transparent: true, opacity: 0.7, depthWrite: false }),
-    cars.length + people.length + 1,
+    cars.length + 1,
   )
   shadows.frustumCulled = false
   const shape = new T.Object3D()
   shape.rotation.x = -Math.PI / 2
   scene.add(shadows)
-  function shadow(x, z, w, d, ground = 0) {
-    shape.position.set(x, 0.037 + ground, -z)
+  function shadow(x, z, w, d) {
+    shape.position.set(x, 0.037, -z)
     shape.scale.set(w, d, 1)
     shape.updateMatrix()
     shadows.setMatrixAt(shadows.count++, shape.matrix)
@@ -129,15 +130,13 @@ export function world(canvas, walls, billboards, mirror) {
         positionCar(mesh, car.model, car.x, blend(car, run.lag)('z'))
       })
       assignModels(people, run.pedestrians)
-      for (const { group, pose, height, width, actor } of people) {
+      for (const { group, pose, actor } of people) {
         group.visible = Boolean(actor && actor.z - run.z < forwardRange)
         if (!group.visible) continue
-        const ground = pose(actor, run.time)
+        pose(actor, run.time)
         const place = blend(actor, run.lag)
-        const z = place('z')
         group.position.x += place('x') - actor.x
-        group.position.z = -z
-        shadow(group.position.x, z - height / 2, width * 0.95, height * 0.72, ground)
+        group.position.z = -place('z')
       }
       shadows.instanceMatrix.needsUpdate = true
       drawMirror(view, shake)

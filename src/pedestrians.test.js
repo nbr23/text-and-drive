@@ -5,6 +5,7 @@ import { maxPedestrians, randomSource } from './simulation.js'
 import { pedestrians } from './pedestrians.js'
 
 function bounds(group) {
+  group.updateMatrixWorld(true)
   return new T.Box3().setFromObject(group, true)
 }
 

@@ -28,6 +28,7 @@ import {
 } from './replay-format.js'
 import { dashboard, phone, windshield } from './cockpit.js'
 import { audioSystem } from './audio.js'
+import { loadWardrobe } from './wardrobe.js'
 import { world } from './world.js'
 
 const $ = (selector) => document.querySelector(selector)
@@ -239,11 +240,12 @@ async function game() {
     tease = (tease + 1 + Math.floor(Math.random() * (loadingLines.length - 1))) % loadingLines.length
     $('#status').textContent = loadingLines[tease]
   }, 1100)
-  const [dashImage, walls, phoneImage, billboards] = await Promise.all([
+  const [dashImage, walls, phoneImage, billboards, wardrobe] = await Promise.all([
     load(dashURL),
     load(wallsURL),
     load(phoneURL),
     load(billboardsURL),
+    loadWardrobe(load),
     load(skyURL).then(() => {
       $('#sky').style.backgroundImage = `url("${skyURL}")`
     }),
@@ -251,7 +253,7 @@ async function game() {
     document.fonts.load('40px silkscreen'),
     document.fonts.load('94px anton'),
   ]).finally(() => clearInterval(teaser))
-  const scene = world($('#world'), walls, billboards, $('#mirror canvas'))
+  const scene = world($('#world'), walls, billboards, wardrobe, $('#mirror canvas'))
   const dash = dashboard($('#dash'), dashImage, roadUnits)
   const glass = windshield($('#glass'))
   const handset = phone($('#phone'), phoneImage)
