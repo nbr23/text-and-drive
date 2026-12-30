@@ -84,10 +84,10 @@ test('only changes to effective controls and accepted Snake turns are recorded',
   live.press('ArrowDown')
   live.step()
   assert.deepEqual(live.recording.inputs, [
-    { tick: 0, steer: 0, brake: true },
+    { tick: 0, steer: 0, brake: true, gas: false },
     { tick: 2, turn: 'ArrowUp' },
     { tick: 2, turn: 'ArrowLeft' },
-    { tick: 2, steer: 0, brake: false },
+    { tick: 2, steer: 0, brake: false, gas: false },
   ])
 })
 
@@ -227,9 +227,9 @@ test('replays reproduce wiping and honking, and reject actions while a hand is b
   })
   assert.deepEqual(accepted, [true, false, true])
   assert.deepEqual(live.recording.inputs, [
-    { tick: 30, steer: 1, brake: false },
+    { tick: 30, steer: 1, brake: false, gas: false },
     { tick: 40, action: 'wipe' },
-    { tick: 90, steer: 0, brake: false },
+    { tick: 90, steer: 0, brake: false, gas: false },
     { tick: 200, action: 'honk' },
     { tick: 280, turn: 'ArrowUp' },
   ])
@@ -245,4 +245,28 @@ test('a replay shared before wipers and horn existed plays back to the same resu
   assert.equal(recording.pseudo, 'OLD')
   const { result } = finish(replayRun(recording), tickLength)
   assert.deepEqual(result, { ending: 'snake', ticks: 903, score: 0, distance: 74.10983632540068, kills: 2 })
+})
+
+test('a replay reproduces flooring it, including while steering, honking and braking', async () => {
+  const keys = new Set()
+  const live = recordRun(keys, { seed: 3 })
+  const { result } = finish(live, 1 / 60, (tick) => {
+    if (tick === 20) keys.add('KeyW')
+    if (tick === 60) keys.add('KeyA')
+    if (tick === 70) keys.delete('KeyA')
+    if (tick === 90) live.act('honk')
+    if (tick === 200) keys.add('KeyS')
+    if (tick === 240) keys.delete('KeyS')
+    if (tick === 400) keys.delete('KeyW')
+  })
+  const pedals = live.recording.inputs.filter(({ action }) => !action).map(({ tick, brake, gas }) => ({ tick, brake, gas }))
+  assert.deepEqual(pedals, [
+    { tick: 20, brake: false, gas: true },
+    { tick: 60, brake: false, gas: true },
+    { tick: 70, brake: false, gas: true },
+    { tick: 200, brake: true, gas: false },
+    { tick: 240, brake: false, gas: true },
+    { tick: 400, brake: false, gas: false },
+  ])
+  assert.deepEqual(finish(replayRun(await share(live.recording)), tickLength).result, result)
 })

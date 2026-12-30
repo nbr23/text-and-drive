@@ -5,7 +5,7 @@ export const rulesVersion = 3
 export function recordRun(keys, { seed, debug } = {}) {
   const run = newRun({ seed, debug })
   const recording = debug ? null : { rulesVersion, seed: run.seed, ticks: 0, inputs: [], pseudo: '' }
-  let previous = { steer: 0, brake: false }
+  let previous = { steer: 0, brake: false, gas: false }
 
   function press(code) {
     if (run.snake && turnSnake(run, directions[code])) {
@@ -21,7 +21,7 @@ export function recordRun(keys, { seed, debug } = {}) {
 
   function step(events) {
     const input = drivingInput(keys)
-    if (recording && (input.steer !== previous.steer || input.brake !== previous.brake)) {
+    if (recording && Object.keys(input).some((key) => input[key] !== previous[key])) {
       recording.inputs.push({ tick: run.ticks, ...input })
       previous = input
     }
@@ -38,7 +38,7 @@ export function replayRun(recording) {
   if (recording.rulesVersion !== rulesVersion) throw new Error('Unsupported replay rules version')
   if (!Number.isSafeInteger(ticks) || ticks < 1) throw new Error('Incomplete replay')
   const run = newRun({ seed })
-  let input = { steer: 0, brake: false }
+  let input = { steer: 0, brake: false, gas: false }
   let index = 0
 
   function step(events) {

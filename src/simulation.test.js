@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   newSnake, newRun, advance, drivingInput, update, turn, stepSnake, directions, lanes, blockLength, crosswalk,
   guardrailX, forwardRange, mirrorRange, randomSource, rankScores, tickLength, vehicleSizes,
-  handActions, startAction, turnSnake,
+  flooredTopSpeed, handActions, startAction, turnSnake,
 } from './simulation.js'
 
 function emptyRoad(random) {
@@ -771,4 +771,35 @@ test('honking does nothing for the pedestrians ahead', () => {
   })
   assert.equal(walks[1].kills, 1)
   assert.deepEqual(walks[1], walks[0])
+})
+
+test('flooring it eventually reaches the same top speed at any distance, then settles back smoothly', () => {
+  const cruise = emptyRoad(() => 0.5)
+  drive(cruise, 2)
+  const [near, distant] = [0, 5000].map((z) => {
+    const run = Object.assign(emptyRoad(() => 0.5), { z })
+    run.trafficPlan = []
+    drive(run, 2, ['KeyW'])
+    assert.ok(run.speed > cruise.speed * 1.5)
+    drive(run, 38, ['KeyW'])
+    assert.ok(run.speed > flooredTopSpeed * 0.99 && run.speed <= flooredTopSpeed)
+    return run
+  })
+  assert.equal(near.speed, distant.speed)
+  const peak = near.speed
+  drive(near, 0.5)
+  assert.ok(near.speed < peak && near.speed > peak - 3)
+  drive(near, 15)
+  assert.ok(near.speed <= 37)
+})
+
+test('the brake overrides the accelerator, which still works while a hand is busy', () => {
+  const [braked, both, busy, free] = Array.from({ length: 4 }, () => Object.assign(emptyRoad(() => 0.5), { speed: 20 }))
+  drive(braked, 1, ['KeyS'])
+  drive(both, 1, ['KeyS', 'KeyW'])
+  assert.equal(both.speed, braked.speed)
+  startAction(busy, 'wipe')
+  drive(busy, 0.5, ['KeyW'])
+  drive(free, 0.5, ['KeyW'])
+  assert.equal(busy.speed, free.speed)
 })

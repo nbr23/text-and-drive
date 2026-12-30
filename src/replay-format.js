@@ -5,6 +5,8 @@ const turns = ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft']
 const actions = ['wipe', 'honk']
 const firstTurn = 6
 const firstAction = firstTurn + turns.length
+const firstGas = firstAction + actions.length
+const codeCount = firstGas + 3
 const headerSize = 12
 const maxInputs = 65535
 const maxTicks = 3600 / tickLength
@@ -18,10 +20,10 @@ function checkLimits(ticks, count) {
   }
 }
 
-function inputCode({ turn, action, steer, brake }) {
+function inputCode({ turn, action, steer, brake, gas }) {
   if (turn) return firstTurn + turns.indexOf(turn)
   if (action) return firstAction + actions.indexOf(action)
-  return steer + 1 + (brake ? 3 : 0)
+  return steer + 1 + (gas ? firstGas : brake ? 3 : 0)
 }
 
 function checkPseudo(pseudo) {
@@ -88,13 +90,13 @@ export function decodeReplay(bytes, split = false) {
     if (shift > 7 && byte === 0) throw new Error('Invalid replay input')
     tick += split ? value : value >>> 4
     const code = split ? bytes[inputStart + i] : value & 15
-    if (tick >= ticks || code >= firstAction + actions.length) throw new Error('Invalid replay input')
+    if (tick >= ticks || code >= codeCount) throw new Error('Invalid replay input')
     const previous = inputs.at(-1)
     if (tick === previous?.tick && !previous.turn && !previous.action) throw new Error('Invalid input order')
-    if (code < firstTurn) {
+    if (code < firstTurn || code >= firstGas) {
       if (code === driving) throw new Error('Redundant driving input')
       driving = code
-      inputs.push({ tick, steer: code % 3 - 1, brake: code >= 3 })
+      inputs.push({ tick, steer: code % 3 - 1, brake: code >= 3 && code < firstTurn, gas: code >= firstGas })
     } else if (code < firstAction) {
       inputs.push({ tick, turn: turns[code - firstTurn] })
     } else {

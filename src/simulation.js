@@ -16,6 +16,9 @@ export const followerSpeed = 60
 const hornGap = 190
 const swerveSpeed = 10
 const mergeGap = 6
+export const flooredTopSpeed = 60
+const flooredThrust = 9.5
+const coastingDrag = 4
 const gearRatios = [470, 278, 200, 125]
 export const lanes = [-5.55, -1.85, 1.85, 5.55]
 const maxTrafficAhead = 12
@@ -453,13 +456,23 @@ export function advance(run, elapsed, step) {
 }
 
 export function drivingInput(keys) {
+  const brake = keys.has('KeyS') || keys.has('Space')
   return {
     steer: Number(keys.has('KeyD')) - Number(keys.has('KeyA')),
-    brake: keys.has('KeyS') || keys.has('Space'),
+    brake,
+    gas: keys.has('KeyW') && !brake,
   }
 }
 
-export function update(run, { steer, brake }, events = {}) {
+function updateSpeed(run, cruisingSpeed, gas, dt) {
+  const flooring = gas && !run.brake
+  const topSpeed = flooring ? flooredTopSpeed : Math.max(cruisingSpeed, run.speed - coastingDrag * dt)
+  const thrust = flooring ? flooredThrust * (1 - run.speed / flooredTopSpeed) : 5.2 - 0.09 * run.speed
+  run.speed = Math.max(0, Math.min(topSpeed, run.speed + dt * (run.brake ? -13 : thrust)))
+  updateEngine(run, flooring ? topSpeed : cruisingSpeed, dt)
+}
+
+export function update(run, { steer, brake, gas }, events = {}) {
   const dt = tickLength
   run.ticks++
   run.time += dt
@@ -467,10 +480,8 @@ export function update(run, { steer, brake }, events = {}) {
   const wheelTurn = isHandBusy(run, 'wheel') ? 0 : steer
   run.steer += (wheelTurn - run.steer) * (1 - Math.exp(-10 * dt))
   if (run.busy && --run.busy.ticks === 0) run.busy = null
-  const topSpeed = Math.min(37, 24 + run.z * 0.006)
-  run.speed = Math.max(0, Math.min(topSpeed, run.speed + dt * (run.brake ? -13 : 5.2 - 0.09 * run.speed)))
+  updateSpeed(run, Math.min(37, 24 + run.z * 0.006), gas, dt)
   updateBrakeDive(run, dt)
-  updateEngine(run, topSpeed, dt)
   const angle = run.steer * Math.min(0.5, 9 / (run.speed || 1))
   run.x += Math.sin(angle) * run.speed * dt
   const travel = Math.cos(angle) * run.speed * dt
