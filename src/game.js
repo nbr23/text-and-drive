@@ -23,6 +23,7 @@ import jaywalkerFemale from '../assets/remarks/female/jaywalker.wav'
 import recklessWalkingFemale from '../assets/remarks/female/reckless-walking.wav'
 import { advance, directions, rankScores } from './simulation.js'
 import { recordRun, replayRun } from './replay.js'
+import { decodeReplay, decodeReplayLink, encodeReplay, maxReplayBytes, replayLink } from './replay-format.js'
 import { dashboard, phone, windshield } from './cockpit.js'
 import { audioSystem } from './audio.js'
 import { world } from './world.js'
@@ -107,6 +108,47 @@ function showScores(scores, current) {
   })
 }
 
+function prepareShare(recording) {
+  let bytes
+  try {
+    bytes = encodeReplay(recording)
+  } catch {
+    $('#share').hidden = true
+    $('#replay-status').textContent = 'This run is too long to share.'
+    return
+  }
+  const base = location.protocol === 'file:' ? $('link[rel="canonical"]').href : location.href
+  const link = replayLink(base, bytes)
+  const copy = $('#copy-replay')
+  copy.hidden = !link
+  copy.textContent = 'Copy replay link'
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(link)
+      copy.textContent = 'Link copied'
+    } catch {
+      const field = $('#replay-link')
+      field.value = link
+      field.hidden = false
+      field.select()
+    }
+  }
+  if (!link) $('#replay-status').textContent = 'Too long for a link. Download the replay to share it.'
+  $('#download-replay').onclick = () => {
+    const file = new Blob([bytes], { type: 'application/octet-stream' })
+    const anchor = document.createElement('a')
+    anchor.href = URL.createObjectURL(file)
+    anchor.download = 'replay.tdr'
+    anchor.click()
+    setTimeout(() => URL.revokeObjectURL(anchor.href), 1000)
+  }
+  $('#share').hidden = false
+}
+
+function clearReplayHash() {
+  if (location.hash.startsWith('#replay')) history.replaceState(null, '', location.href.split('#')[0])
+}
+
 async function game() {
   if (navigator.userAgentData?.mobile ?? /iPhone|iPod|Android.*Mobile|Windows Phone/i.test(navigator.userAgent)) {
     $('#coming-soon').hidden = false
@@ -137,17 +179,19 @@ async function game() {
   const handset = phone($('#phone'), phoneImage)
   const audio = audioSystem(remarks.flatMap(([, ...clips]) => clips))
   const keys = new Set()
-  const debug = new URLSearchParams(location.search).has('debug')
+  const debug = new URLSearchParams(location.search).has('debug') && !location.hash.startsWith('#replay')
   $('#speed-unit').textContent = roadUnits.speedUnit.toUpperCase()
   $('#distance-unit').textContent = distanceUnit.toUpperCase()
   $('#score-distance-unit').textContent = useMiles ? 'Miles' : 'Meters'
   if (debug) {
     $('#snakeKeys').textContent = 'Debug (Snake off)'
     $('#scores').hidden = true
+    $('#open-replay').hidden = true
   }
   let session = recordRun(keys, { debug })
   let run = session.run
   let mode = 'ready'
+  let playbackRate = 1
   let driverVoice
   let scores = loadScores()
   let shake = 0,
@@ -159,25 +203,37 @@ async function game() {
     keys.clear()
     handset.reset()
     $('#remark').textContent = ''
-    $('#start span').textContent = next === 'paused' ? 'Resume' : 'Try again'
+    if (next === 'ready') $('#start span').textContent = 'Start engine'
+    if (next === 'paused') $('#start span').textContent = 'Resume'
+    if (next === 'over') $('#start span').textContent = session.replaying ? 'Play game' : 'Try again'
     $('#replay').hidden = debug || !(next === 'over' || (next === 'paused' && session.replaying))
     $('#replay').textContent = next === 'paused' ? 'New run' : 'Watch replay'
-    $('#replay-label').hidden = !session.replaying || next !== 'running'
+    $('#replay-controls').hidden = !session.replaying || !['running', 'paused'].includes(next)
+    $('#replay-result').hidden = next !== 'over' || !session.replaying
+    $('#share').hidden = true
+    $('#replay-link').hidden = true
+    $('#replay-status').textContent = ''
     if (next !== 'running') audio.throttle(null)
   }
+  function reset(nextSession) {
+    audio.stopSpeaking()
+    session = nextSession
+    run = session.run
+    shake = remarkUntil = 0
+    glass.clear()
+    handset.screen(run.snake)
+    if (!session.replaying) {
+      clearReplayHash()
+      playbackRate = 1
+      $('#replay-speed').textContent = '1×'
+    }
+  }
   function start(nextSession) {
-    if (mode === 'running' || mode === 'impact') return
+    if ((mode === 'running' && !nextSession) || mode === 'impact') return
     audio.start()
     if (mode !== 'paused' || nextSession) {
-      if (mode === 'over' || nextSession) {
-        audio.stopSpeaking()
-        session = nextSession ?? recordRun(keys, { debug })
-        run = session.run
-      }
-      if (!session.replaying) driverVoice = Math.floor(Math.random() * driverVoiceCount)
-      shake = remarkUntil = 0
-      glass.clear()
-      handset.screen(run.snake)
+      if (mode === 'over' || nextSession) reset(nextSession ?? recordRun(keys, { debug }))
+      if (!session.replaying || driverVoice === undefined) driverVoice = Math.floor(Math.random() * driverVoiceCount)
       audio.tone(180, 520, 0.36, 0.12)
     }
     enter('running')
@@ -206,7 +262,11 @@ async function game() {
       }
     }
     const meters = Math.floor(run.z)
-    if (!debug && !session.replaying) {
+    $('#scores').hidden = debug || session.replaying
+    if (session.replaying) {
+      $('#replay-result').textContent =
+        `Replay · Score ${run.snake.score} · ${formatDistance(meters)} ${distanceUnit} · Liabilities ${run.kills}`
+    } else if (!debug) {
       const current = { snake: run.snake.score, kills: run.kills, meters }
       scores = rankScores(scores, current)
       try {
@@ -216,6 +276,7 @@ async function game() {
     }
     setTimeout(() => {
       enter('over')
+      if (!debug) prepareShare(session.recording)
       $('h2').textContent = crash ? 'YOU DIED!!!!' : 'GAME OVER!'
       $('#outcome p').textContent = debug && run.rearGap > 0
         ? `Drove ${formatDistance(meters)} ${distanceUnit}.`
@@ -271,13 +332,14 @@ async function game() {
     const delta = Math.max(0, Math.min((time - last) / 1000, 0.15))
     last = time
     if (mode === 'running') {
-      const reason = advance(run, delta, () => {
+      const elapsed = delta * playbackRate
+      const reason = advance(run, elapsed, () => {
         scene.mark(run)
         return session.step(events)
       })
       if (reason) finish(reason)
       if (mode === 'running') {
-        handset.animate(delta)
+        handset.animate(elapsed)
         audio.throttle(run)
       }
     }
@@ -298,12 +360,54 @@ async function game() {
     if (document.fullscreenElement) document.exitFullscreen()
     else document.documentElement.requestFullscreen().catch(() => {})
   }
+  function exitReplay() {
+    reset(recordRun(keys, { debug }))
+    enter('ready')
+    render()
+  }
+  function openReplayLink() {
+    if (!location.hash.startsWith('#replay') || debug || mode === 'impact') return
+    if (!session.replaying && (mode === 'running' || mode === 'paused')) return
+    let recording
+    try {
+      recording = decodeReplayLink(location.hash)
+    } catch {
+      exitReplay()
+      $('#replay-status').textContent = 'Invalid or incompatible replay link.'
+      return
+    }
+    start(replayRun(recording))
+  }
+  $('#open-replay').onclick = () => $('#replay-file').click()
+  $('#replay-file').onchange = async (event) => {
+    const file = event.target.files[0]
+    event.target.value = ''
+    if (!file) return
+    let recording
+    try {
+      if (file.size > maxReplayBytes) throw new Error('Replay file too large')
+      recording = decodeReplay(new Uint8Array(await file.arrayBuffer()))
+    } catch {
+      $('#replay-status').textContent = 'Invalid or incompatible replay file.'
+      return
+    }
+    if (mode !== 'ready' && mode !== 'over') return
+    clearReplayHash()
+    start(replayRun(recording))
+  }
+  $('#restart-replay').onclick = () => start(replayRun(session.recording))
+  $('#replay-speed').onclick = () => {
+    playbackRate = playbackRate === 4 ? 0.5 : playbackRate * 2
+    $('#replay-speed').textContent = playbackRate + '×'
+  }
+  $('#exit-replay').onclick = exitReplay
   $('#fullscreen').onclick = fullscreen
   $('#sound').onclick = mute
   $('#pause').onclick = pause
   $('#start').onclick = () => start()
   $('#replay').onclick = () => start(mode === 'paused' ? recordRun(keys) : replayRun(session.recording))
   window.addEventListener('keydown', (e) => {
+    if (e.target === $('#replay-link')) return
     if (e.metaKey || e.ctrlKey || e.altKey) return
     if (e.target.matches('button:focus-visible, a:focus-visible') && ['Space', 'Enter'].includes(e.code)) return
     if (directions[e.code] || e.code === 'Space') e.preventDefault()
@@ -331,6 +435,8 @@ async function game() {
   handset.screen(run.snake)
   render()
   document.body.dataset.mode = mode
+  window.addEventListener('hashchange', openReplayLink)
+  openReplayLink()
   requestAnimationFrame(frame)
 }
 

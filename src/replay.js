@@ -1,6 +1,6 @@
 import { directions, drivingInput, newRun, turn, update } from './simulation.js'
 
-const rulesVersion = 1
+export const rulesVersion = 1
 
 export function recordRun(keys, { seed, debug } = {}) {
   const run = newRun({ seed, debug })
@@ -40,7 +40,7 @@ export function replayRun(recording) {
       const change = inputs[index++]
       if (change.turn) {
         const direction = directions[change.turn]
-        turn(run.snake, direction)
+        if (!turn(run.snake, direction)) throw new Error('Invalid replay turn')
         events?.press?.(direction)
       } else {
         input = change

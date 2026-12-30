@@ -81,7 +81,6 @@
           </div>
         </div>
         <nav>
-          <span id="replay-label" hidden>Replay</span>
           <button id="sound" aria-label="Mute" title="Mute (M)">
             <svg viewBox="0 0 24 24">
               <path fill="currentColor" stroke="none" d="M2 9H6L12 4V20L6 15H2Z" />
@@ -103,6 +102,7 @@
         <div id="outcome">
           <h2></h2>
           <p></p>
+          <div id="replay-result" hidden></div>
           <table id="scores">
             <caption>High scores</caption>
             <thead>
@@ -125,7 +125,17 @@
               </svg>
             </button>
             <button id="replay" hidden>Watch replay</button>
+            <div id="share" hidden>
+              <button id="copy-replay">Copy replay link</button>
+              <button id="download-replay" aria-label="Download replay" title="Download replay">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                  <path d="M12 2V15M6 9L12 15L18 9M3 15V21H21V15" />
+                </svg>
+              </button>
+            </div>
           </div>
+          <output id="replay-status" role="status"></output>
+          <input id="replay-link" aria-label="Replay link" readonly hidden />
           <div id="keys">
             <span><kbd>A</kbd><kbd>D</kbd> Steer</span>
             <span><kbd>S</kbd> Brake</span>
@@ -133,8 +143,16 @@
             <span><kbd>Esc</kbd> Pause</span>
           </div>
         </div>
+        <button id="open-replay">Open replay file</button>
+        <input id="replay-file" type="file" accept=".tdr" hidden />
         <a href="https://nbr23.com/?utm_source=text-and-drive">nbr23.com</a>
       </section>
+      <div id="replay-controls" hidden>
+        <span>Replay</span>
+        <button id="restart-replay">Restart</button>
+        <button id="replay-speed" aria-label="Playback speed" title="Playback speed">1×</button>
+        <button id="exit-replay">Exit replay</button>
+      </div>
       <output id="remark"></output>
     </main>
     <script></script>

@@ -1,0 +1,104 @@
+import { replayRun, rulesVersion } from './replay.js'
+import { tickLength } from './simulation.js'
+
+const turns = ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft']
+const firstTurn = 6
+const headerSize = 11
+const maxInputs = 65535
+const maxTicks = 3600 / tickLength
+export const maxReplayBytes = headerSize + 4 * maxInputs
+export const maxLinkLength = 2048
+
+function checkLimits(ticks, count) {
+  if (!Number.isInteger(ticks) || ticks < 1 || ticks > maxTicks || count > maxInputs) {
+    throw new Error('Replay exceeds the supported limits')
+  }
+}
+
+export function encodeReplay({ rulesVersion, seed, ticks, inputs }) {
+  checkLimits(ticks, inputs.length)
+  const bytes = new Uint8Array(headerSize + inputs.length * 4)
+  const header = new DataView(bytes.buffer)
+  header.setUint8(0, rulesVersion)
+  header.setUint32(1, seed)
+  header.setUint32(5, ticks)
+  header.setUint16(9, inputs.length)
+  let index = headerSize
+  let previous = 0
+  for (const input of inputs) {
+    const action = input.turn ? firstTurn + turns.indexOf(input.turn) : input.steer + 1 + (input.brake ? 3 : 0)
+    let value = ((input.tick - previous) << 4) | action
+    previous = input.tick
+    while (value >= 128) {
+      bytes[index++] = (value & 127) | 128
+      value >>>= 7
+    }
+    bytes[index++] = value
+  }
+  return bytes.slice(0, index)
+}
+
+export function decodeReplay(bytes) {
+  if (bytes.length < headerSize || bytes.length > maxReplayBytes) throw new Error('Invalid replay size')
+  const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  if (header.getUint8(0) !== rulesVersion) throw new Error('Unsupported replay rules version')
+  const seed = header.getUint32(1)
+  const ticks = header.getUint32(5)
+  const count = header.getUint16(9)
+  checkLimits(ticks, count)
+  let index = headerSize
+  let tick = 0
+  let driving = 1
+  const inputs = []
+  for (let i = 0; i < count; i++) {
+    let value = 0
+    let shift = 0
+    let byte
+    do {
+      if (index === bytes.length || shift >= 28) throw new Error('Invalid replay input')
+      byte = bytes[index++]
+      value |= (byte & 127) << shift
+      shift += 7
+    } while (byte & 128)
+    if (shift > 7 && byte === 0) throw new Error('Invalid replay input')
+    tick += value >>> 4
+    const action = value & 15
+    if (tick >= ticks || action >= firstTurn + turns.length) throw new Error('Invalid replay input')
+    const previous = inputs.at(-1)
+    if (tick === previous?.tick && !previous.turn) throw new Error('Invalid input order')
+    if (action < firstTurn) {
+      if (action === driving) throw new Error('Redundant driving input')
+      driving = action
+      inputs.push({ tick, steer: action % 3 - 1, brake: action >= 3 })
+    } else {
+      inputs.push({ tick, turn: turns[action - firstTurn] })
+    }
+  }
+  if (index !== bytes.length) throw new Error('Unexpected trailing replay data')
+
+  const recording = { rulesVersion, seed, ticks, inputs }
+  const replay = replayRun(recording)
+  for (let i = 0; i < ticks; i++) replay.step()
+  return recording
+}
+
+function base64url(bytes) {
+  return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
+}
+
+export function replayLink(base, bytes) {
+  if (bytes.length > maxLinkLength) return null
+  const url = new URL(base)
+  url.search = ''
+  url.hash = 'replay=' + base64url(bytes)
+  return url.href.length <= maxLinkLength ? url.href : null
+}
+
+export function decodeReplayLink(hash) {
+  if (hash.length > maxLinkLength || !/^#replay=[\w-]+$/.test(hash)) throw new Error('Invalid replay link')
+  const payload = hash.slice('#replay='.length)
+  const binary = atob(payload.replaceAll('-', '+').replaceAll('_', '/'))
+  const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0))
+  if (base64url(bytes) !== payload) throw new Error('Invalid replay encoding')
+  return decodeReplay(bytes)
+}

@@ -1,7 +1,22 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { advance, directions, tickLength } from './simulation.js'
-import { recordRun, replayRun } from './replay.js'
+import { recordRun, replayRun, rulesVersion } from './replay.js'
+import {
+  decodeReplay, decodeReplayLink, encodeReplay, maxLinkLength, maxReplayBytes, replayLink,
+} from './replay-format.js'
+
+const base = 'https://example.com/game/'
+
+function share(recording) {
+  const link = replayLink(base + '?debug#previous', encodeReplay(recording))
+  assert.ok(link.startsWith(base + '#replay='))
+  assert.match(new URL(link).hash, /^#replay=[A-Za-z0-9_-]+$/)
+  assert.ok(link.length <= maxLinkLength)
+  const decoded = decodeReplayLink(new URL(link).hash)
+  assert.deepEqual(decoded, recording)
+  return decoded
+}
 
 function finish(session, frameLength, beforeTick = () => {}) {
   const { run } = session
@@ -37,7 +52,7 @@ test('a serialized run reproduces a Snake loss with steering, braking and two tu
   })
   assert.equal(result.ending, 'snake')
   assert.ok(result.score > 0 && result.distance > 0 && result.kills > 0)
-  const recording = JSON.parse(JSON.stringify(live.recording))
+  const recording = share(live.recording)
   assert.equal(recording.seed, 3)
   assert.equal(recording.ticks, result.ticks)
   for (const frameLength of [tickLength, 1 / 30]) {
@@ -51,7 +66,7 @@ test('steering from tick zero reproduces a fatal crash', () => {
   const live = recordRun(new Set(['KeyA']), { seed: 0 })
   const { result } = finish(live, tickLength)
   assert.equal(result.ending, 'crash')
-  assert.deepEqual(finish(replayRun(live.recording), 1 / 60).result, result)
+  assert.deepEqual(finish(replayRun(share(live.recording)), 1 / 60).result, result)
 })
 
 test('only changes to effective controls and accepted Snake turns are recorded', () => {
@@ -83,4 +98,53 @@ test('playback rejects incompatible rules and unfinished or truncated runs', () 
   assert.throws(() => replayRun({ ...recording, rulesVersion: recording.rulesVersion + 1 }), /version/)
   const truncated = replayRun({ ...recording, ticks: recording.ticks - 1 })
   assert.throws(() => finish(truncated, tickLength), /wrong tick/)
+})
+
+test('a replay without controls preserves an unsigned seed and an empty input list', () => {
+  const live = recordRun(new Set(), { seed: 0xffffffff })
+  finish(live, tickLength)
+  assert.deepEqual(share(live.recording).inputs, [])
+})
+
+test('a long sequence of one-tick changes fits in a file when it exceeds the link limit', () => {
+  const keys = new Set()
+  const live = recordRun(keys, { seed: 309 })
+  const turns = { 434: 'ArrowDown', 600: 'ArrowLeft', 1133: 'ArrowDown', 1291: 'ArrowRight' }
+  for (let tick = 0; tick < 3000; tick++) {
+    if (turns[tick]) live.press(turns[tick])
+    keys.clear()
+    keys.add(tick % 2 ? 'KeyA' : 'KeyD')
+    if (live.step()) break
+  }
+  const file = encodeReplay(live.recording)
+  assert.equal(replayLink(base, file), null)
+  assert.deepEqual(decodeReplay(file), live.recording)
+})
+
+test('invalid Base64URL, noncanonical encodings and oversized links or files are rejected', () => {
+  for (const hash of ['#replay=', '#replay=+/', '#replay=AB', '#replay=a', '#replay=' + 'a'.repeat(maxLinkLength)]) {
+    assert.throws(() => decodeReplayLink(hash))
+  }
+  assert.throws(() => decodeReplay(new Uint8Array(maxReplayBytes + 1)), /size/)
+})
+
+test('imports reject truncated, incompatible, unfinished and impossible recordings before playback', () => {
+  const live = recordRun(new Set(['KeyD']), { seed: 42 })
+  finish(live, tickLength)
+  const bytes = encodeReplay(live.recording)
+  for (let size = 0; size < bytes.length; size++) {
+    assert.throws(() => decodeReplay(bytes.subarray(0, size)))
+  }
+  const invalid = (changes) => decodeReplay(encodeReplay({ ...live.recording, ...changes }))
+  assert.throws(() => invalid({ rulesVersion: rulesVersion + 1 }), /version/)
+  assert.throws(() => invalid({ ticks: live.recording.ticks - 1 }), /wrong tick/)
+  assert.throws(() => invalid({ ticks: live.recording.ticks + 1 }), /wrong tick/)
+  assert.throws(() => invalid({ inputs: [{ tick: 0, turn: 'ArrowLeft' }] }), /turn/)
+  assert.throws(() => invalid({ inputs: [{ tick: live.recording.ticks, turn: 'ArrowUp' }] }), /input/)
+  assert.throws(() => invalid({ inputs: [...live.recording.inputs, ...live.recording.inputs] }), /order/)
+  for (const suffix of [[15], [128], [130, 0], [128, 128, 128, 128, 1], [2, 0]]) {
+    assert.throws(() => decodeReplay(new Uint8Array([...bytes.slice(0, -1), ...suffix])))
+  }
+  bytes.fill(255, 5, 9)
+  assert.throws(() => decodeReplay(bytes), /limits/)
 })
