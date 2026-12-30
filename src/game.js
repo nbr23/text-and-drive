@@ -203,6 +203,7 @@ async function game() {
     if (next === 'ready') $('#start span').textContent = 'Start engine'
     if (next === 'paused') $('#start span').textContent = 'Resume'
     if (next === 'over') $('#start span').textContent = session.replaying ? 'Play game' : 'Try again'
+    $('#play-replay').hidden = true
     $('#replay').hidden = debug || !(next === 'over' || (next === 'paused' && session.replaying))
     $('#replay').textContent = next === 'paused' ? 'New run' : 'Watch replay'
     $('#replay-controls').hidden = !session.replaying || !['running', 'paused'].includes(next)
@@ -233,9 +234,8 @@ async function game() {
     if (mode === 'over' || nextSession) reset(nextSession ?? recordRun(keys, { debug }))
     if (autoplay && !audioReady) {
       enter('paused')
-      $('h2').textContent = 'Dashcam replay'
+      $('#play-replay').hidden = false
       $('#outcome p').textContent = 'Press Enter or Space to play with sound.'
-      $('#start span').textContent = 'Play replay'
       render()
       return
     }
@@ -426,6 +426,7 @@ async function game() {
   $('#fullscreen').onclick = fullscreen
   $('#sound').onclick = mute
   $('#pause').onclick = pause
+  $('#play-replay').onclick = () => start()
   $('#start').onclick = () => start()
   $('#replay').onclick = () => start(mode === 'paused' ? recordRun(keys) : replayRun(session.recording))
   $('main').addEventListener('click', (e) => {

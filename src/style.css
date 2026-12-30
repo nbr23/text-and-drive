@@ -595,7 +595,8 @@ main:has(#replay-controls:not([hidden])) #keys {
 #start svg {
   width: 1em;
 }
-#start:hover {
+#start:hover,
+#play-replay:hover {
   background: #ff913b;
 }
 #replay:hover {
@@ -724,6 +725,29 @@ h2 {
 [data-mode='paused'] #menu,
 [data-mode='over'] #menu {
   background: #100b14a8;
+}
+#menu:has(#play-replay:not([hidden])) {
+  backdrop-filter: grayscale(1);
+  background: #0c0c1080;
+}
+#outcome:has(#play-replay:not([hidden])) {
+  top: 50%;
+}
+#outcome:has(#play-replay:not([hidden])) h2 {
+  display: none;
+}
+#play-replay {
+  width: calc(12 * var(--u));
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--hot);
+  color: #180e0b;
+  box-shadow: 0 calc(0.6 * var(--u)) #7a260e, 0 0.8em 2em #09050999;
+}
+#play-replay svg {
+  display: block;
+  width: 66%;
+  margin: auto;
 }
 #remark {
   top: 17%;
