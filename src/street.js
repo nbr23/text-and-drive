@@ -275,15 +275,28 @@ function streetLight(group, side, z) {
   box(group, side * 5.5, 8.23, z, 0.88, 0.07, 0.49, 0xffcb75)
 }
 
-function signal(group, side) {
-  const z = -crosswalk - 3
+const signalOffset = crosswalk + 3
+const lampColors = [0x27ff92, 0xffa21c, 0xff3420]
+const changingShare = 0.25
+const orangeSeconds = 2.6
+const redSeconds = 1.3
+const slowestApproach = 8
+
+function changesOnApproach(seed, block) {
+  let hash = Math.imul(seed ^ Math.imul(block, 0x9e3779b1), 0x85ebca6b)
+  hash = Math.imul(hash ^ (hash >>> 13), 0xc2b2ae35)
+  return ((hash ^ (hash >>> 16)) >>> 0) / 2 ** 32 < changingShare
+}
+
+function signal(group, side, lit) {
+  const z = -signalOffset
   box(group, side * 8.5, 3.05, z, 0.19, 6.1, 0.19, 0x34303a)
   box(group, side * 5, 6, z, 7, 0.14, 0.14, 0x40373b)
   for (const lane of [1.85, 5.55]) {
     const x = side * lane
     box(group, x, 5.42, z, 0.55, 1.44, 0.44, 0x241f26)
     for (let i = -1; i <= 1; i++) {
-      box(group, x, 5.42 + 0.44 * i, z + 0.24, 0.29, 0.3, 0.05, i === -1 ? 0x27ff92 : 0x46322d)
+      box(group, x, 5.42 + 0.44 * i, z + 0.24, 0.29, 0.3, 0.05, i + 1 === lit ? lampColors[lit] : 0x46322d)
       box(group, x, 5.6 + 0.44 * i, z + 0.32, 0.4, 0.05, 0.28, 0x231d20)
     }
   }
@@ -619,17 +632,30 @@ function scenery(block, pair, ad, maps, parking, rand) {
 
 export function streamStreet(scene, maps, rand = Math.random) {
   const road = roadBlock(maps.road)
-  const lights = new T.Group()
-  signal(lights, 1)
-  batch(lights)
+  const lights = lampColors.map((color, lit) => {
+    const group = new T.Group()
+    signal(group, 1, lit)
+    return batch(group)
+  })
   const sections = Array.from({ length: sectionCount }, () => {
     const group = road.clone()
-    const signal = lights.clone()
+    const signal = new T.Group().add(...lights.map((light) => light.clone()))
     const parking = new T.Group()
     group.add(parking)
     scene.add(group)
     return { group, signal, parking }
   })
+  function light(section, lit) {
+    section.lit = lit
+    section.signal.children.forEach((group, i) => { group.visible = i === lit })
+  }
+  function updateSignal(section, { seed, z, speed }) {
+    const distance = section.index * blockLength + signalOffset - z
+    if (distance < 0 || section.lit === 2 || !changesOnApproach(seed, section.index)) return
+    const seconds = distance / Math.max(speed, slowestApproach)
+    const lit = seconds < redSeconds ? 2 : seconds < orangeSeconds ? 1 : 0
+    if (lit > section.lit) light(section, lit)
+  }
   let lastRun, previous
   let opening = []
   let firstAd = 0
@@ -650,6 +676,7 @@ export function streamStreet(scene, maps, rand = Math.random) {
         for (const mesh of landscape.children) mesh.geometry.dispose()
       }
       section.index = n
+      light(section, 0)
       if (n % signalInterval !== 0) group.add(section.signal)
       else group.remove(section.signal)
       const pair = plazaPair(rand, previous, n === 0 ? opening : [])
@@ -661,6 +688,7 @@ export function streamStreet(scene, maps, rand = Math.random) {
       group.add(section.landscape)
       group.position.z = -n * blockLength
     }
+    for (const section of sections) updateSignal(section, run)
   }
 }
 

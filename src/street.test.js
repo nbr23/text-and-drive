@@ -204,3 +204,52 @@ test('guardrails meet the collision boundary on both sides through block seams',
     }
   }
 })
+
+function litLamps(block) {
+  const signal = block.children.at(-2)
+  const [light, ...others] = signal.children.filter(({ visible }) => visible)
+  assert.equal(others.length, 0)
+  const { position, color } = light.children[0].geometry.attributes
+  const lamps = new Set()
+  for (let i = 0; i < position.count; i++) {
+    const [r, g] = [color.getX(i), color.getY(i)]
+    if (Math.max(r, g) < 0.3) continue
+    lamps.add(g > r ? 'green' : g > 0.1 ? 'orange' : 'red')
+  }
+  assert.equal(lamps.size, 1)
+  return [...lamps][0]
+}
+
+test('about a quarter of the signals turn orange, then red, before the car arrives at any speed', () => {
+  for (const speed of [10, 60]) {
+    const { scene, draw, run } = street()
+    Object.assign(run, { seed: 77, speed })
+    const seen = new Map()
+    for (run.z = 0; run.z < 100 * blockLength; run.z += 4) {
+      draw(run)
+      for (const n of [0, 1].map((ahead) => Math.floor(run.z / blockLength) + ahead)) {
+        const distance = n * blockLength + crosswalk + 3 - run.z
+        if (n % signalInterval === 0 || distance <= 0) continue
+        const colors = seen.get(n) ?? []
+        const color = litLamps(scene.children[n % sectionCount])
+        if (colors.at(-1) !== color) colors.push(color)
+        seen.set(n, colors)
+      }
+    }
+    const sequences = [...seen.values()].map((colors) => colors.join())
+    const changing = sequences.filter((colors) => colors !== 'green')
+    assert.ok(changing.length > sequences.length * 0.12 && changing.length < sequences.length * 0.4)
+    assert.ok(changing.every((colors) => 'green,orange,red'.endsWith(colors)))
+  }
+})
+
+test('a signal that turned red is green again on the next run', () => {
+  const { scene, draw, run } = street()
+  const colors = () => scene.children.filter((_, n) => n > 0 && n < 4).map(litLamps)
+  run.speed = 20
+  for (run.seed = 0; !colors().includes('red'); run.seed++) {
+    for (run.z = 0; run.z < 4 * blockLength; run.z += 5) draw(run)
+  }
+  draw(newRun())
+  assert.deepEqual(colors(), ['green', 'green', 'green'])
+})
