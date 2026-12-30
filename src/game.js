@@ -4,6 +4,7 @@ import phoneURL from '../assets/phone.png'
 import skyURL from '../assets/sky.png'
 import wallsURL from '../assets/block.png'
 import billboardsURL from '../assets/billboards.png'
+import horn from '../assets/horn.wav'
 import oopsie from '../assets/remarks/oopsie.wav'
 import watchOut from '../assets/remarks/watch-out.wav'
 import myBad from '../assets/remarks/my-bad.wav'
@@ -260,7 +261,7 @@ async function game() {
   const dash = dashboard($('#dash'), dashImage, wheelHand, roadUnits)
   const glass = windshield($('#glass'))
   const handset = phone($('#phone'), phoneImage)
-  const audio = audioSystem(remarks.flatMap(([, ...clips]) => clips))
+  const audio = audioSystem(remarks.flatMap(([, ...clips]) => clips), horn)
   const keys = new Set()
   const debug = new URLSearchParams(location.search).has('debug') && !location.hash.startsWith('#replay')
   $('#speed-unit').textContent = roadUnits.speedUnit.toUpperCase()
@@ -388,10 +389,6 @@ async function game() {
       showResults(recording, scores, score, () => mode === 'over' && session.recording === recording)
     }, 760)
   }
-  function honk() {
-    audio.tone(400, 400, 0.65, 0.14, 'sawtooth')
-    audio.tone(500, 500, 0.65, 0.1, 'sawtooth')
-  }
   function runWipers() {
     glass.wipe(run.time)
     audio.wipe()
@@ -400,9 +397,9 @@ async function game() {
     press: handset.press,
     act(action) {
       if (action === 'wipe') runWipers()
-      else honk()
+      else audio.honk()
     },
-    horn: honk,
+    horn: audio.honk,
     scrape() {
       shake = 0.065
       impactUntil = run.time + impactAlertSeconds

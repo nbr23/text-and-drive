@@ -27,20 +27,32 @@ function engineBuffer(context, noise) {
   return buffer
 }
 
-export function audioSystem(remarkClips) {
-  let context, master, noise, engine, road, tires, voice
+async function loadClip(clip) {
+  try {
+    if (typeof clip !== 'string') return clip.slice().buffer
+    const response = await fetch(clip)
+    if (!response.ok) throw new Error(`HTTP ${response.status} loading ${clip}`)
+    return await response.arrayBuffer()
+  } catch (error) {
+    console.error('Could not load audio clip', error)
+  }
+}
+
+export function audioSystem(remarkClips, hornClip) {
+  let context, master, noise, engine, road, tires, voice, horn
+  const hornData = loadClip(hornClip)
+  const clips = remarkClips.map(loadClip)
   const remarks = []
   let muted = false
-  const clips = remarkClips.map(async (clip) => {
+
+  async function decode(clip) {
+    const data = await clip
     try {
-      if (typeof clip !== 'string') return clip.slice().buffer
-      const response = await fetch(clip)
-      if (!response.ok) throw new Error(`HTTP ${response.status} loading ${clip}`)
-      return await response.arrayBuffer()
+      if (data) return await context.decodeAudioData(data)
     } catch (error) {
-      console.error('Could not load driver remark', error)
+      console.error('Could not decode audio clip', error)
     }
-  })
+  }
 
   function filteredSource(buffer, cutoff) {
     const source = context.createBufferSource()
@@ -91,11 +103,9 @@ export function audioSystem(remarkClips) {
       tires = tireScreech(road.source)
       road.source.loop = true
       road.source.start()
-      clips.forEach((clip, index) => {
-        clip.then((data) => data && context.decodeAudioData(data)).then(
-          (buffer) => { remarks[index] = buffer },
-          (error) => console.error('Could not decode driver remark', error),
-        )
+      horn = decode(hornData)
+      clips.forEach(async (clip, index) => {
+        remarks[index] = await decode(clip)
       })
     }
     context.resume()
@@ -174,15 +184,24 @@ export function audioSystem(remarkClips) {
     tone(85, 60, 0.14, 0.16, 'sine')
   }
 
-  function speak(index) {
-    const buffer = remarks[index]
-    if (muted || voice || !buffer) return buffer?.duration ?? 0
+  function play(buffer) {
     const source = context.createBufferSource()
     source.buffer = buffer
     source.connect(master)
-    source.onended = () => { voice = undefined }
     source.start()
-    voice = source
+    return source
+  }
+
+  async function honk() {
+    const buffer = await horn
+    if (!muted && buffer) play(buffer)
+  }
+
+  function speak(index) {
+    const buffer = remarks[index]
+    if (muted || voice || !buffer) return buffer?.duration ?? 0
+    voice = play(buffer)
+    voice.onended = () => { voice = undefined }
     return buffer.duration
   }
 
@@ -200,5 +219,5 @@ export function audioSystem(remarkClips) {
     return muted
   }
 
-  return { start, throttle, tone, impact, wipe, speak, stopSpeaking, toggle }
+  return { start, throttle, tone, impact, wipe, honk, speak, stopSpeaking, toggle }
 }
