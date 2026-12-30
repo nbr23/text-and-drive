@@ -189,10 +189,9 @@ main > * {
     linear-gradient(#130f193d, transparent 29%, transparent 72%, #030308bd),
     radial-gradient(ellipse at center, transparent 49%, #150d1766);
 }
+/* Avoid mix-blend-mode here: blending over the whole screen drops Firefox from 120 to 90 fps. */
 #grain {
-  opacity: 0.049;
-  mix-blend-mode: overlay;
-  pointer-events: none;
+  background-image: var(--grain);
 }
 #flash {
   opacity: 0;
@@ -212,7 +211,7 @@ main > * {
   background: repeating-linear-gradient(#13213714 0 3px, #06132940 3px 4px);
 }
 [data-replay] #grain {
-  opacity: 0.13;
+  background-image: var(--replay-grain);
   animation: noise 0.4s steps(1) infinite;
 }
 [data-mode='paused'] #grain {

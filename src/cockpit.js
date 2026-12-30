@@ -233,16 +233,22 @@ function drawScreen(ctx, snake) {
   for (let i = 0; i < 448; i += 4) ctx.fillRect(0, i, 460, 1)
 }
 
+function grainImage(light, dark) {
+  const grain = surface(200, 200)
+  for (let i = 0; i < 40000; i++) {
+    grain.fillStyle = Math.random() < 0.5 ? `rgb(255 255 255 / ${light})` : `rgb(0 0 0 / ${dark})`
+    grain.fillRect(i % 200, Math.floor(i / 200), 1, 1)
+  }
+  return `url(${grain.canvas.toDataURL()})`
+}
+
 export function windshield(canvas) {
   canvas.width = 1600
   canvas.height = 900
   const ctx = canvas.getContext('2d')
-  const grain = surface(200, 200)
-  for (let i = 0; i < 40000; i++) {
-    grain.fillStyle = Math.random() < 0.5 ? '#fff' : '#000'
-    grain.fillRect(i % 200, Math.floor(i / 200), 1, 1)
-  }
-  document.querySelector('#grain').style.backgroundImage = 'url(' + grain.canvas.toDataURL() + ')'
+  const { style } = document.querySelector('#grain')
+  style.setProperty('--grain', grainImage(0.02, 0.035))
+  style.setProperty('--replay-grain', grainImage(0.052, 0.094))
   const stains = surface(1600, 900)
   let wipeAt = Infinity
   function clear() {
