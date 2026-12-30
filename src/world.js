@@ -77,26 +77,6 @@ export function world(canvas, walls, billboards, wardrobe, mirror) {
   const people = pedestrians(crowdSize, Math.random, wardrobe)
   const { mark, blend } = tickBlend()
   scene.add(follower, ...cars, ...people.map((p) => p.group))
-  const shadows = new T.InstancedMesh(
-    new T.CircleGeometry(1, 16),
-    new T.MeshBasicMaterial({ color: 0x190f15, transparent: true, opacity: 0.7, depthWrite: false }),
-    cars.length + 1,
-  )
-  shadows.frustumCulled = false
-  const shape = new T.Object3D()
-  shape.rotation.x = -Math.PI / 2
-  scene.add(shadows)
-  function shadow(x, z, w, d) {
-    shape.position.set(x, 0.037, -z)
-    shape.scale.set(w, d, 1)
-    shape.updateMatrix()
-    shadows.setMatrixAt(shadows.count++, shape.matrix)
-  }
-  function positionCar(mesh, model, x, z) {
-    const { width, length } = vehicleSizes[model]
-    mesh.position.set(x, 0, -z)
-    shadow(x, z - 1, width / 2 + 0.32, length / 2 + 1.32)
-  }
   function resize() {
     const w = canvas.clientWidth,
       h = canvas.clientHeight
@@ -127,9 +107,8 @@ export function world(canvas, walls, billboards, wardrobe, mirror) {
         'YXZ',
       )
       positionStreet(run)
-      shadows.count = 0
       follower.rotation.y = Math.PI - Math.atan2(run.followerVx, followerSpeed)
-      positionCar(follower, follower.name, player('followerX'), view.z - player('rearGap') - followerReach)
+      follower.position.set(player('followerX'), 0, player('rearGap') + followerReach - view.z)
       assignModels(cars, run.traffic)
       cars.forEach((mesh) => {
         const car = mesh.actor
@@ -140,7 +119,7 @@ export function world(canvas, walls, billboards, wardrobe, mirror) {
           mesh.rotation.y = car.velocity < 0 ? 0 : Math.PI
           mesh.userData.car = car
         }
-        positionCar(mesh, car.model, car.x, blend(car, run.lag)('z'))
+        mesh.position.set(car.x, 0, -blend(car, run.lag)('z'))
       })
       assignModels(people, run.pedestrians)
       for (const { group, pose, shadow: silhouette, actor } of people) {
@@ -152,7 +131,6 @@ export function world(canvas, walls, billboards, wardrobe, mirror) {
         group.position.x += place('x') - actor.x
         group.position.z -= place('z') - actor.z
       }
-      shadows.instanceMatrix.needsUpdate = true
       rear.draw(view, shake)
       renderer.render(scene, camera)
     },

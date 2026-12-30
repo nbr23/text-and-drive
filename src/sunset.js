@@ -22,14 +22,15 @@ export function sunsetMaterial(map, dyes) {
   return material
 }
 
-export function shadowMaterial(ground) {
+export function shadowMaterial(ground, opacity = 0.8, fade = 0.45) {
   const material = new T.MeshBasicMaterial({
-    color: 0x190f15, transparent: true, opacity: 0.8, depthWrite: false, side: T.DoubleSide,
+    color: 0x190f15, transparent: true, opacity, depthWrite: false, side: T.DoubleSide,
     stencilWrite: true, stencilFunc: T.EqualStencilFunc, stencilRef: 0, stencilZPass: T.IncrementStencilOp,
   })
   material.onBeforeCompile = (shader) => {
     shader.uniforms.ground = ground
     shader.uniforms.sunlight = { value: sunlight }
+    shader.uniforms.fade = { value: fade }
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nuniform float ground;\nuniform vec3 sunlight;\nvarying float vRise;')
       .replace('#include <project_vertex>', `
@@ -41,8 +42,8 @@ export function shadowMaterial(ground) {
         gl_Position = projectionMatrix * mvPosition;
       `)
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vRise;')
-      .replace('#include <opaque_fragment>', 'diffuseColor.a *= 1.0 - 0.45 * smoothstep(0.0, 2.2, vRise);\n#include <opaque_fragment>')
+      .replace('#include <common>', '#include <common>\nuniform float fade;\nvarying float vRise;')
+      .replace('#include <opaque_fragment>', 'diffuseColor.a *= 1.0 - fade * smoothstep(0.0, 2.2, vRise);\n#include <opaque_fragment>')
   }
   return material
 }

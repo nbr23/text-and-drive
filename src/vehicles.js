@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { vehicleSizes } from './simulation.js'
 import { batch, box, surface } from './street.js'
+import { shadowMaterial } from './sunset.js'
 
 const glass = 0x292635
 const trim = 0x211e26
@@ -542,6 +543,8 @@ export function parkedModel(rand, oversized) {
   return 'sedan'
 }
 
+const vehicleShadow = shadowMaterial({ value: 0 }, 0.7, 0)
+
 export function vehicleFleet() {
   const labels = {
     schoolBus: sign('SCHOOL BUS', '#ffb220', '#211914'),
@@ -571,6 +574,10 @@ export function vehicleFleet() {
     },
     moving(model, front) {
       const body = create(model, Math.random)
+      const bodywork = body.children.find((mesh) => !mesh.material.map)
+      const shadow = new T.Mesh(bodywork.geometry, vehicleShadow)
+      shadow.frustumCulled = false
+      body.add(shadow)
       if (model === 'convertible') body.add(driverModel.clone())
       const [x, y, z] = front ? body.userData.headlight : body.userData.taillight
       for (const side of sides) {
