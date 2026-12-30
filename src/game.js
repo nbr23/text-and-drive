@@ -39,6 +39,7 @@ const roadUnits = useMiles
   : { speedUnit: 'km/h', speedFactor: 3.6, speedMax: 220, odometerDivisor: 1000 }
 const distanceUnit = useMiles ? 'mi' : 'm'
 const driverVoiceCount = 2
+const impactAlertSeconds = 1.5
 const remarks = [
   ['Oopsie!', oopsie, oopsieFemale],
   ['Watch out!', watchOut, watchOutFemale],
@@ -274,25 +275,22 @@ async function game() {
   let shake = 0,
     caption = '',
     remarkUntil = 0,
+    impactUntil = 0,
     last = 0
   function enter(next) {
     mode = document.body.dataset.mode = next
     document.body.toggleAttribute('data-replay', Boolean(session.replaying) && next !== 'over')
+    document.body.toggleAttribute('data-intro', false)
     keys.clear()
     handset.reset()
     $('#remark').textContent = ''
     if (next === 'ready') $('#start span').textContent = 'Start engine'
     if (next === 'paused') $('#start span').textContent = 'Resume'
     if (next === 'over') $('#start span').textContent = session.replaying ? 'Play game' : 'Try again'
-    const pseudo = next === 'paused' && session.replaying ? session.recording.pseudo : ''
-    $('#replay-name').hidden = !pseudo
-    $('#replay-name strong').textContent = pseudo
-    $('#play-replay').hidden = true
     $('#replay').hidden = debug || !(next === 'over' || (next === 'paused' && session.replaying))
     $('#replay').textContent = next === 'paused' ? 'New run' : 'Watch replay'
     $('#replay-controls').hidden = !session.replaying || !['running', 'paused'].includes(next)
     $('#pause').title = session.replaying ? 'Pause (Space or Esc)' : 'Pause (Esc)'
-    $('#restart-replay').hidden = next === 'paused' && run.ticks === 0
     $('#replay-result').hidden = next !== 'over' || !session.replaying
     $('#name-entry').hidden = true
     $('#share').hidden = true
@@ -304,11 +302,13 @@ async function game() {
     audio.stopSpeaking()
     session = nextSession
     run = session.run
-    shake = remarkUntil = 0
+    shake = remarkUntil = impactUntil = 0
     glass.clear()
     handset.screen(run.snake)
     if (session.replaying) {
-      $('#replay-driver').textContent = session.recording.pseudo || 'Dashcam'
+      const { pseudo } = session.recording
+      $('#replay-name').hidden = !pseudo
+      $('#replay-name strong').textContent = pseudo
     } else {
       clearReplayHash()
       playbackRate = 1
@@ -321,7 +321,9 @@ async function game() {
     if (mode === 'over' || nextSession) reset(nextSession ?? recordRun(keys, { debug }))
     if (autoplay && !audioReady) {
       enter('paused')
-      $('#play-replay').hidden = false
+      const { pseudo } = session.recording
+      document.body.toggleAttribute('data-intro', true)
+      $('h2').textContent = pseudo ? `${pseudo}’s replay` : 'Replay'
       $('#outcome p').textContent = 'Press Enter or Space to play with sound.'
       render()
       return
@@ -344,6 +346,7 @@ async function game() {
     enter('impact')
     const crash = reason === 'crash'
     if (crash) {
+      impactUntil = Infinity
       audio.impact(true)
       glass.blood(453, 320, 1.3, run.time)
       glass.crack(730, 345)
@@ -388,6 +391,7 @@ async function game() {
     },
     scrape() {
       shake = 0.065
+      impactUntil = run.time + impactAlertSeconds
       audio.impact(false)
       audio.tone(270, 65, 0.45, 0.13, 'sawtooth')
       $('#health').animate([{ transform: 'scale(1.25)' }, { transform: 'scale(1)' }], 350)
@@ -399,6 +403,7 @@ async function game() {
       audio.impact(false)
       remarkUntil = run.time + Math.max(1.5, audio.speak(remark * driverVoiceCount + driverVoice))
       shake = 0.089
+      impactUntil = run.time + impactAlertSeconds
       glass.blood(800 + (person.x - run.x) * 335, 385, 0.98, run.time)
     },
     tick(ate) {
@@ -420,6 +425,7 @@ async function game() {
     $('#count').textContent = run.kills
     if (session.replaying) {
       $('#timecode').textContent = formatTimecode(run.time)
+      $('#impact').hidden = run.time >= impactUntil
       $('#replay-controls').style.setProperty('--progress', run.ticks / session.recording.ticks)
     }
     if ($('#integrity').value !== run.health) {
