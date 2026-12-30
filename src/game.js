@@ -426,7 +426,7 @@ async function game() {
     },
     hit(person) {
       audio.impact(false)
-      const index = (run.kills - 1) % remarks.length
+      const index = (run.seed + run.kills - 1) % remarks.length
       sayRemark(remarks[index], index)
       shake = 0.089
       impactUntil = run.time + impactAlertSeconds
