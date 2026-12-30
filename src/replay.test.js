@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { deflateRawSync } from 'node:zlib'
 import { advance, directions, tickLength } from './simulation.js'
 import { recordRun, replayRun, rulesVersion } from './replay.js'
 import {
@@ -8,12 +9,12 @@ import {
 
 const base = 'https://example.com/game/'
 
-function share(recording) {
-  const link = replayLink(base + '?debug#previous', encodeReplay(recording))
+async function share(recording) {
+  const link = await replayLink(base + '?debug#previous', recording)
   assert.ok(link.startsWith(base + '#replay='))
-  assert.match(new URL(link).hash, /^#replay=[A-Za-z0-9_-]+$/)
+  assert.match(new URL(link).hash, /^#replay=~?[A-Za-z0-9_-]+$/)
   assert.ok(link.length <= maxLinkLength)
-  const decoded = decodeReplayLink(new URL(link).hash)
+  const decoded = await decodeReplayLink(new URL(link).hash)
   assert.deepEqual(decoded, recording)
   return decoded
 }
@@ -35,7 +36,7 @@ function finish(session, frameLength, beforeTick = () => {}) {
   assert.fail('Run did not end')
 }
 
-test('a serialized run reproduces a Snake loss with steering, braking and two turns on one tick', () => {
+test('a serialized run reproduces a Snake loss with steering, braking and two turns on one tick', async () => {
   const keys = new Set()
   const live = recordRun(keys, { seed: 3 })
   const { result } = finish(live, 1 / 144, (tick) => {
@@ -52,7 +53,7 @@ test('a serialized run reproduces a Snake loss with steering, braking and two tu
   })
   assert.equal(result.ending, 'snake')
   assert.ok(result.score > 0 && result.distance > 0 && result.kills > 0)
-  const recording = share(live.recording)
+  const recording = await share(live.recording)
   assert.equal(recording.seed, 3)
   assert.equal(recording.ticks, result.ticks)
   for (const frameLength of [tickLength, 1 / 30]) {
@@ -62,11 +63,11 @@ test('a serialized run reproduces a Snake loss with steering, braking and two tu
   }
 })
 
-test('steering from tick zero reproduces a fatal crash', () => {
+test('steering from tick zero reproduces a fatal crash', async () => {
   const live = recordRun(new Set(['KeyA']), { seed: 0 })
   const { result } = finish(live, tickLength)
   assert.equal(result.ending, 'crash')
-  assert.deepEqual(finish(replayRun(share(live.recording)), 1 / 60).result, result)
+  assert.deepEqual(finish(replayRun(await share(live.recording)), 1 / 60).result, result)
 })
 
 test('only changes to effective controls and accepted Snake turns are recorded', () => {
@@ -100,13 +101,22 @@ test('playback rejects incompatible rules and unfinished or truncated runs', () 
   assert.throws(() => finish(truncated, tickLength), /wrong tick/)
 })
 
-test('a replay without controls preserves an unsigned seed and an empty input list', () => {
+test('a replay without controls preserves an unsigned seed and an empty input list', async () => {
   const live = recordRun(new Set(), { seed: 0xffffffff })
   finish(live, tickLength)
-  assert.deepEqual(share(live.recording).inputs, [])
+  assert.deepEqual((await share(live.recording)).inputs, [])
 })
 
-test('a long sequence of one-tick changes fits in a file when it exceeds the link limit', () => {
+test('short replays keep the original link and file formats', async () => {
+  const live = recordRun(new Set(['KeyD']), { seed: 3 })
+  finish(live, tickLength)
+  const hash = '#replay=AQAAAAMAAAEiAAEC'
+  assert.deepEqual(await decodeReplayLink(hash), live.recording)
+  assert.equal(await replayLink(base, live.recording), base + hash)
+  assert.equal(Buffer.from(encodeReplay(live.recording)).toString('base64url'), hash.slice(8))
+})
+
+test('compression fits a file-only replay into a link and preserves every change', async () => {
   const keys = new Set()
   const live = recordRun(keys, { seed: 309 })
   const turns = { 434: 'ArrowDown', 600: 'ArrowLeft', 1133: 'ArrowDown', 1291: 'ArrowRight' }
@@ -117,13 +127,35 @@ test('a long sequence of one-tick changes fits in a file when it exceeds the lin
     if (live.step()) break
   }
   const file = encodeReplay(live.recording)
-  assert.equal(replayLink(base, file), null)
+  assert.ok(Buffer.from(file).toString('base64url').length > maxLinkLength)
+  const link = await replayLink(base, live.recording)
+  assert.ok(link.startsWith(base + '#replay=~'))
+  assert.ok(link.length <= maxLinkLength)
+  assert.deepEqual(await decodeReplayLink(new URL(link).hash), live.recording)
+  const longBase = base + 'a'.repeat(maxLinkLength - link.length)
+  assert.equal((await replayLink(longBase, live.recording)).length, maxLinkLength)
+  assert.equal(await replayLink(longBase + 'a', live.recording), null)
   assert.deepEqual(decodeReplay(file), live.recording)
 })
 
-test('invalid Base64URL, noncanonical encodings and oversized links or files are rejected', () => {
+test('compressed links reject broken streams, excessive expansion and invalid runs', async () => {
+  const pack = (bytes) => '#replay=~' + deflateRawSync(bytes).toString('base64url')
+  const oversized = pack(new Uint8Array(maxReplayBytes + 1))
+  assert.ok(oversized.length < maxLinkLength)
+  await assert.rejects(decodeReplayLink(oversized), /limits/)
+  const live = recordRun(new Set(['KeyD']), { seed: 3 })
+  finish(live, tickLength)
+  const split = encodeReplay(live.recording, true)
+  assert.deepEqual(await decodeReplayLink(pack(split)), live.recording)
+  await assert.rejects(decodeReplayLink(pack(split).slice(0, -4)))
+  await assert.rejects(decodeReplayLink(pack(split.slice(0, -1))), /input/)
+  split[11] = 255
+  await assert.rejects(decodeReplayLink(pack(split)), /input/)
+})
+
+test('invalid Base64URL, noncanonical encodings and oversized links or files are rejected', async () => {
   for (const hash of ['#replay=', '#replay=+/', '#replay=AB', '#replay=a', '#replay=' + 'a'.repeat(maxLinkLength)]) {
-    assert.throws(() => decodeReplayLink(hash))
+    await assert.rejects(decodeReplayLink(hash))
   }
   assert.throws(() => decodeReplay(new Uint8Array(maxReplayBytes + 1)), /size/)
 })

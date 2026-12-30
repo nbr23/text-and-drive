@@ -108,17 +108,7 @@ function showScores(scores, current) {
   })
 }
 
-function prepareShare(recording) {
-  let bytes
-  try {
-    bytes = encodeReplay(recording)
-  } catch {
-    $('#share').hidden = true
-    $('#replay-status').textContent = 'This run is too long to share.'
-    return
-  }
-  const base = location.protocol === 'file:' ? $('link[rel="canonical"]').href : location.href
-  const link = replayLink(base, bytes)
+function showShare(recording, link) {
   const copy = $('#copy-replay')
   copy.hidden = !link
   copy.textContent = 'Copy replay link'
@@ -135,7 +125,7 @@ function prepareShare(recording) {
   }
   if (!link) $('#replay-status').textContent = 'Too long for a link. Download the replay to share it.'
   $('#download-replay').onclick = () => {
-    const file = new Blob([bytes], { type: 'application/octet-stream' })
+    const file = new Blob([encodeReplay(recording)], { type: 'application/octet-stream' })
     const anchor = document.createElement('a')
     anchor.href = URL.createObjectURL(file)
     anchor.download = 'replay.tdr'
@@ -274,13 +264,22 @@ async function game() {
       } catch {}
       showScores(scores, current)
     }
-    setTimeout(() => {
+    setTimeout(async () => {
       enter('over')
-      if (!debug) prepareShare(session.recording)
       $('h2').textContent = crash ? 'YOU DIED!!!!' : 'GAME OVER!'
       $('#outcome p').textContent = debug && run.rearGap > 0
         ? `Drove ${formatDistance(meters)} ${distanceUnit}.`
         : punchline(crash, run)
+      if (debug) return
+      const { recording } = session
+      const base = location.protocol === 'file:' ? $('link[rel="canonical"]').href : location.href
+      const current = () => mode === 'over' && session.recording === recording
+      try {
+        const link = await replayLink(base, recording)
+        if (current()) showShare(recording, link)
+      } catch {
+        if (current()) $('#replay-status').textContent = 'This run is too long to share.'
+      }
     }, 760)
   }
   const events = {
@@ -365,13 +364,15 @@ async function game() {
     enter('ready')
     render()
   }
-  function openReplayLink() {
-    if (!location.hash.startsWith('#replay') || debug || mode === 'impact') return
-    if (!session.replaying && (mode === 'running' || mode === 'paused')) return
-    let recording
-    try {
-      recording = decodeReplayLink(location.hash)
-    } catch {
+  async function openReplayLink() {
+    const { hash } = location
+    if (!hash.startsWith('#replay') || debug) return
+    const canOpen = () => mode !== 'impact' && (session.replaying || mode === 'ready' || mode === 'over')
+    if (!canOpen()) return
+    const current = session
+    const recording = await decodeReplayLink(hash).catch(() => null)
+    if (location.hash !== hash || session !== current || !canOpen()) return
+    if (!recording) {
       exitReplay()
       $('#replay-status').textContent = 'Invalid or incompatible replay link.'
       return
