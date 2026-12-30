@@ -616,6 +616,10 @@ main:has(#replay-controls:not([hidden])) #keys {
 #keys span {
   gap: 0.22em;
 }
+#menu:has(#pseudo:focus) #keys span:not(.name-key),
+#menu:not(:has(#pseudo:focus)) #keys .name-key {
+  display: none;
+}
 kbd {
   display: grid;
   place-items: center;
@@ -669,9 +673,12 @@ h2 {
   margin: 2.4cqh auto 2.8cqh;
   font-size: calc(1.8 * var(--u));
 }
-#scores {
-  width: calc(35 * var(--u));
+#scores,
+#name-entry {
+  width: calc((28 + 2.4 * var(--name-length)) * var(--u));
   margin: auto;
+}
+#scores {
   border-collapse: collapse;
   font-size: calc(1.52 * var(--u));
   text-align: right;
@@ -716,11 +723,64 @@ h2 {
 #scores :is(th, td):first-child {
   text-align: left;
   width: 24%;
+  white-space: nowrap;
   text-transform: uppercase;
 }
 #scores .current {
   background: var(--hot);
   color: #170d0d;
+}
+#name-entry:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.7em 0.85em;
+  background: #100d14ed;
+  font-size: calc(1.52 * var(--u));
+  pointer-events: auto;
+}
+#name-entry label {
+  text-align: left;
+  text-transform: uppercase;
+  line-height: 1.1;
+}
+#name-entry small {
+  display: block;
+  color: #ffaf68;
+  font-size: 0.8em;
+  text-transform: none;
+}
+#pseudo {
+  --slot: calc(1ch + 0.4em);
+  --slots: calc(var(--name-length) * var(--slot));
+  font: bold 1.55em/1.3 monospace;
+  letter-spacing: 0.4em;
+  padding: 0.04em 0 0.15em 0.4em;
+  width: calc(var(--slots) + 0.4em);
+  border: 0;
+  color: #fff9e8;
+  background: repeating-linear-gradient(90deg, var(--hot) 0 1ch, transparent 1ch var(--slot))
+    0.4em 90% / var(--slots) 0.08em no-repeat #070609;
+  user-select: text;
+}
+#pseudo:focus {
+  outline: 2px solid var(--hot);
+}
+#name-entry button {
+  font: 0.93em/1 anton;
+  text-transform: uppercase;
+  padding: 0.65em 0.8em;
+}
+#save-name {
+  background: var(--hot);
+  color: #170d0d;
+  transform: skew(-8deg);
+}
+#save-name:hover {
+  background: #ff913b;
+}
+#skip-name:hover {
+  color: var(--hot);
 }
 [data-mode='paused'] #menu,
 [data-mode='over'] #menu {
@@ -735,6 +795,25 @@ h2 {
 }
 #outcome:has(#play-replay:not([hidden])) h2 {
   display: none;
+}
+#replay-name:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 0.7em;
+  width: fit-content;
+  margin: 1.4em auto 1.1em;
+  padding: 0.35em 0.9em;
+  transform: skew(-9deg);
+  background: #100d14ed;
+  border-left: 0.3em solid var(--hot);
+  font: 400 calc(2 * var(--u))/1 anton;
+  color: var(--hot);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+#replay-name strong {
+  font: 400 2.4em/1 silkscreen, monospace;
+  color: #fff9e8;
 }
 #play-replay {
   width: calc(12 * var(--u));

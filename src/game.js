@@ -23,7 +23,9 @@ import jaywalkerFemale from '../assets/remarks/female/jaywalker.wav'
 import recklessWalkingFemale from '../assets/remarks/female/reckless-walking.wav'
 import { advance, directions, rankScores } from './simulation.js'
 import { recordRun, replayRun } from './replay.js'
-import { decodeReplay, decodeReplayLink, encodeReplay, maxReplayBytes, replayLink } from './replay-format.js'
+import {
+  decodeReplay, decodeReplayLink, encodeReplay, maxPseudoLength, maxReplayBytes, replayLink,
+} from './replay-format.js'
 import { dashboard, phone, windshield } from './cockpit.js'
 import { audioSystem } from './audio.js'
 import { world } from './world.js'
@@ -96,6 +98,12 @@ function loadScores() {
   }
 }
 
+function saveScores(scores) {
+  try {
+    localStorage.setItem(scoresKey, JSON.stringify(scores))
+  } catch {}
+}
+
 function showScores(scores, current) {
   const body = $('#scores tbody')
   body.replaceChildren()
@@ -104,41 +112,114 @@ function showScores(scores, current) {
     const row = body.insertRow()
     const rank = index < scores.length ? String(index + 1).padStart(2, '0') : ''
     row.insertCell().textContent = rank
-    if (score === current) {
-      row.className = 'current'
-      row.cells[0].append(' You')
-    }
+    if (score === current) row.className = 'current'
+    const name = score.pseudo || (score === current ? 'You' : '')
+    if (name) row.cells[0].append(' ' + name)
     row.insertCell().textContent = score.snake
     row.insertCell().textContent = formatDistance(score.meters)
     row.insertCell().textContent = score.kills
   })
 }
 
-function showShare(recording, link) {
+async function copyReplay(link) {
+  try {
+    await navigator.clipboard.writeText(link)
+    $('#copy-replay').textContent = 'Link copied'
+  } catch {
+    const field = $('#replay-link')
+    field.value = link
+    field.hidden = false
+    field.select()
+  }
+}
+
+function downloadReplay(recording) {
+  const file = new Blob([encodeReplay(recording)], { type: 'application/octet-stream' })
+  const anchor = document.createElement('a')
+  anchor.href = URL.createObjectURL(file)
+  anchor.download = 'replay.tdr'
+  anchor.click()
+  setTimeout(() => URL.revokeObjectURL(anchor.href), 1000)
+}
+
+function setupNameInput() {
+  const input = $('#pseudo')
+  input.maxLength = maxPseudoLength
+  $('#outcome').style.setProperty('--name-length', maxPseudoLength)
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
+  input.oninput = () => {
+    const clean = (text) => text.replace(/[^a-z0-9]/gi, '').toUpperCase()
+    const caret = clean(input.value.slice(0, input.selectionStart)).length
+    input.value = clean(input.value)
+    input.setSelectionRange(caret, caret)
+  }
+  input.onkeydown = (event) => {
+    if (event.key === 'Escape') $('#name-entry').hidden = true
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+    event.preventDefault()
+    const index = Math.min(input.selectionStart, input.maxLength - 1)
+    const current = alphabet.indexOf(input.value[index])
+    const next = event.key === 'ArrowUp' ? current + 1 : Math.max(0, current) - 1
+    input.setRangeText(alphabet.at(next % alphabet.length), index, index + 1, 'select')
+  }
+}
+
+function showResults(recording, scores, score, isCurrent) {
+  const base = location.protocol === 'file:' ? $('link[rel="canonical"]').href : location.href
   const copy = $('#copy-replay')
-  copy.hidden = !link
-  copy.textContent = 'Copy replay link'
-  copy.onclick = async () => {
+  const form = $('#name-entry')
+  const input = $('#pseudo')
+  const ranked = scores.includes(score)
+  let link
+
+  async function prepareShare() {
+    const { pseudo } = recording
+    $('#share').hidden = true
+    $('#replay-link').hidden = true
     try {
-      await navigator.clipboard.writeText(link)
-      copy.textContent = 'Link copied'
+      const url = await replayLink(base, recording)
+      if (!isCurrent() || pseudo !== recording.pseudo) return
+      link = url
     } catch {
-      const field = $('#replay-link')
-      field.value = link
-      field.hidden = false
-      field.select()
+      if (isCurrent()) $('#replay-status').textContent = 'This run is too long to share.'
+      return
+    }
+    copy.hidden = !link
+    copy.textContent = 'Copy replay link'
+    $('#replay-status').textContent = link ? '' : 'Too long for a link. Download the replay to share it.'
+    $('#share').hidden = false
+    return true
+  }
+
+  async function submit(pseudo, action) {
+    form.hidden = true
+    if (pseudo) {
+      recording.pseudo = pseudo
+      score.pseudo = pseudo
+      if (ranked) saveScores(scores)
+      showScores(scores, score)
+      if (!await prepareShare()) return
+    }
+    action?.()
+  }
+
+  function offerName(label, action) {
+    if (!form.hidden) return submit(input.value, action)
+    if (!score || recording.pseudo) return action()
+    $('#save-name').textContent = label
+    input.value = ''
+    form.hidden = false
+    input.focus()
+    form.onsubmit = (event) => {
+      event.preventDefault()
+      submit(event.submitter === $('#skip-name') ? '' : input.value, action)
     }
   }
-  if (!link) $('#replay-status').textContent = 'Too long for a link. Download the replay to share it.'
-  $('#download-replay').onclick = () => {
-    const file = new Blob([encodeReplay(recording)], { type: 'application/octet-stream' })
-    const anchor = document.createElement('a')
-    anchor.href = URL.createObjectURL(file)
-    anchor.download = 'replay.tdr'
-    anchor.click()
-    setTimeout(() => URL.revokeObjectURL(anchor.href), 1000)
-  }
-  $('#share').hidden = false
+
+  copy.onclick = () => offerName('Copy link', () => link && copyReplay(link))
+  $('#download-replay').onclick = () => offerName('Download', () => downloadReplay(recording))
+  if (ranked) offerName('Save')
+  prepareShare()
 }
 
 function clearReplayHash() {
@@ -203,6 +284,9 @@ async function game() {
     if (next === 'ready') $('#start span').textContent = 'Start engine'
     if (next === 'paused') $('#start span').textContent = 'Resume'
     if (next === 'over') $('#start span').textContent = session.replaying ? 'Play game' : 'Try again'
+    const pseudo = next === 'paused' && session.replaying ? session.recording.pseudo : ''
+    $('#replay-name').hidden = !pseudo
+    $('#replay-name strong').textContent = pseudo
     $('#play-replay').hidden = true
     $('#replay').hidden = debug || !(next === 'over' || (next === 'paused' && session.replaying))
     $('#replay').textContent = next === 'paused' ? 'New run' : 'Watch replay'
@@ -210,6 +294,7 @@ async function game() {
     $('#pause').title = session.replaying ? 'Pause (Space or Esc)' : 'Pause (Esc)'
     $('#restart-replay').hidden = next === 'paused' && run.ticks === 0
     $('#replay-result').hidden = next !== 'over' || !session.replaying
+    $('#name-entry').hidden = true
     $('#share').hidden = true
     $('#replay-link').hidden = true
     $('#replay-status').textContent = ''
@@ -222,7 +307,9 @@ async function game() {
     shake = remarkUntil = 0
     glass.clear()
     handset.screen(run.snake)
-    if (!session.replaying) {
+    if (session.replaying) {
+      $('#replay-driver').textContent = session.recording.pseudo || 'Dashcam'
+    } else {
       clearReplayHash()
       playbackRate = 1
       $('#replay-speed').textContent = '1×'
@@ -269,19 +356,20 @@ async function game() {
       }
     }
     const meters = Math.floor(run.z)
+    let score
     $('#scores').hidden = debug || session.replaying
     if (session.replaying) {
+      const { pseudo } = session.recording
+      const title = pseudo ? `Replay · ${pseudo}` : 'Replay'
       $('#replay-result').textContent =
-        `Replay · Score ${run.snake.score} · ${formatDistance(meters)} ${distanceUnit} · Liabilities ${run.kills}`
+        `${title} · Score ${run.snake.score} · ${formatDistance(meters)} ${distanceUnit} · Liabilities ${run.kills}`
     } else if (!debug) {
-      const current = { snake: run.snake.score, kills: run.kills, meters }
-      scores = rankScores(scores, current)
-      try {
-        localStorage.setItem(scoresKey, JSON.stringify(scores))
-      } catch {}
-      showScores(scores, current)
+      score = { snake: run.snake.score, kills: run.kills, meters }
+      scores = rankScores(scores, score)
+      saveScores(scores)
+      showScores(scores, score)
     }
-    setTimeout(async () => {
+    setTimeout(() => {
       enter('over')
       $('h2').textContent = crash ? 'YOU DIED!!!!' : 'GAME OVER!'
       $('#outcome p').textContent = debug && run.rearGap > 0
@@ -289,14 +377,7 @@ async function game() {
         : punchline(crash, run)
       if (debug) return
       const { recording } = session
-      const base = location.protocol === 'file:' ? $('link[rel="canonical"]').href : location.href
-      const current = () => mode === 'over' && session.recording === recording
-      try {
-        const link = await replayLink(base, recording)
-        if (current()) showShare(recording, link)
-      } catch {
-        if (current()) $('#replay-status').textContent = 'This run is too long to share.'
-      }
+      showResults(recording, scores, score, () => mode === 'over' && session.recording === recording)
     }, 760)
   }
   const events = {
@@ -429,11 +510,12 @@ async function game() {
   $('#play-replay').onclick = () => start()
   $('#start').onclick = () => start()
   $('#replay').onclick = () => start(mode === 'paused' ? recordRun(keys) : replayRun(session.recording))
+  setupNameInput()
   $('main').addEventListener('click', (e) => {
     if (session.replaying && e.detail) e.target.closest('nav button, #replay-controls button')?.blur()
   })
   window.addEventListener('keydown', (e) => {
-    if (e.target === $('#replay-link')) return
+    if (e.target.matches('input')) return
     if (e.metaKey || e.ctrlKey || e.altKey) return
     if (e.target.matches('button:focus-visible, a:focus-visible') && ['Space', 'Enter'].includes(e.code)) return
     if (directions[e.code] || e.code === 'Space') e.preventDefault()

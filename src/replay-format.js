@@ -3,10 +3,11 @@ import { tickLength } from './simulation.js'
 
 const turns = ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft']
 const firstTurn = 6
-const headerSize = 11
+const headerSize = 12
 const maxInputs = 65535
 const maxTicks = 3600 / tickLength
-export const maxReplayBytes = headerSize + 4 * maxInputs
+export const maxPseudoLength = 3
+export const maxReplayBytes = headerSize + maxPseudoLength + 4 * maxInputs
 export const maxLinkLength = 2048
 
 function checkLimits(ticks, count) {
@@ -15,20 +16,30 @@ function checkLimits(ticks, count) {
   }
 }
 
-export function encodeReplay({ rulesVersion, seed, ticks, inputs }, split = false) {
+function checkPseudo(pseudo) {
+  if (typeof pseudo !== 'string' || pseudo.length > maxPseudoLength || /[^A-Z0-9]/.test(pseudo)) {
+    throw new Error('Invalid replay name')
+  }
+}
+
+export function encodeReplay({ rulesVersion, seed, ticks, inputs, pseudo = '' }, split = false) {
   checkLimits(ticks, inputs.length)
-  const bytes = new Uint8Array(headerSize + inputs.length * 4)
+  checkPseudo(pseudo)
+  const inputStart = headerSize + pseudo.length
+  const bytes = new Uint8Array(inputStart + inputs.length * 4)
   const header = new DataView(bytes.buffer)
   header.setUint8(0, rulesVersion)
   header.setUint32(1, seed)
   header.setUint32(5, ticks)
   header.setUint16(9, inputs.length)
-  let index = headerSize + (split ? inputs.length : 0)
+  header.setUint8(11, pseudo.length)
+  for (let i = 0; i < pseudo.length; i++) bytes[headerSize + i] = pseudo.charCodeAt(i)
+  let index = inputStart + (split ? inputs.length : 0)
   let previous = 0
   for (const [i, input] of inputs.entries()) {
     const action = input.turn ? firstTurn + turns.indexOf(input.turn) : input.steer + 1 + (input.brake ? 3 : 0)
     let value = input.tick - previous
-    if (split) bytes[headerSize + i] = action
+    if (split) bytes[inputStart + i] = action
     else value = (value << 4) | action
     previous = input.tick
     while (value >= 128) {
@@ -48,7 +59,11 @@ export function decodeReplay(bytes, split = false) {
   const ticks = header.getUint32(5)
   const count = header.getUint16(9)
   checkLimits(ticks, count)
-  let index = headerSize + (split ? count : 0)
+  const inputStart = headerSize + header.getUint8(11)
+  if (inputStart > bytes.length) throw new Error('Truncated replay name')
+  const pseudo = String.fromCharCode(...bytes.subarray(headerSize, inputStart))
+  checkPseudo(pseudo)
+  let index = inputStart + (split ? count : 0)
   let tick = 0
   let driving = 1
   const inputs = []
@@ -64,7 +79,7 @@ export function decodeReplay(bytes, split = false) {
     } while (byte & 128)
     if (shift > 7 && byte === 0) throw new Error('Invalid replay input')
     tick += split ? value : value >>> 4
-    const action = split ? bytes[headerSize + i] : value & 15
+    const action = split ? bytes[inputStart + i] : value & 15
     if (tick >= ticks || action >= firstTurn + turns.length) throw new Error('Invalid replay input')
     const previous = inputs.at(-1)
     if (tick === previous?.tick && !previous.turn) throw new Error('Invalid input order')
@@ -78,7 +93,7 @@ export function decodeReplay(bytes, split = false) {
   }
   if (index !== bytes.length) throw new Error('Unexpected trailing replay data')
 
-  const recording = { rulesVersion, seed, ticks, inputs }
+  const recording = { rulesVersion, seed, ticks, inputs, pseudo }
   const replay = replayRun(recording)
   for (let i = 0; i < ticks; i++) replay.step()
   return recording

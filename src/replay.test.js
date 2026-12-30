@@ -4,7 +4,7 @@ import { deflateRawSync } from 'node:zlib'
 import { advance, directions, tickLength } from './simulation.js'
 import { recordRun, replayRun, rulesVersion } from './replay.js'
 import {
-  decodeReplay, decodeReplayLink, encodeReplay, maxLinkLength, maxReplayBytes, replayLink,
+  decodeReplay, decodeReplayLink, encodeReplay, maxLinkLength, maxPseudoLength, maxReplayBytes, replayLink,
 } from './replay-format.js'
 
 const base = 'https://example.com/game/'
@@ -107,13 +107,44 @@ test('a replay without controls preserves an unsigned seed and an empty input li
   assert.deepEqual((await share(live.recording)).inputs, [])
 })
 
-test('short replays keep the original link and file formats', async () => {
+test('short replay links and files include the arcade name in the same header', async () => {
   const live = recordRun(new Set(['KeyD']), { seed: 3 })
   finish(live, tickLength)
-  const hash = '#replay=AQAAAAMAAAEiAAEC'
+  live.recording.pseudo = 'AX7'
+  const hash = '#replay=AwAAAAMAAAEiAAEDQVg3Ag'
   assert.deepEqual(await decodeReplayLink(hash), live.recording)
   assert.equal(await replayLink(base, live.recording), base + hash)
   assert.equal(Buffer.from(encodeReplay(live.recording)).toString('base64url'), hash.slice(8))
+})
+
+test('replay names round-trip at every supported length without shifting inputs', async () => {
+  const live = recordRun(new Set(['KeyD']), { seed: 3 })
+  finish(live, tickLength)
+  for (let length = 0; length <= maxPseudoLength; length++) {
+    live.recording.pseudo = '0'.repeat(length)
+    for (const split of [false, true]) {
+      const bytes = encodeReplay(live.recording, split)
+      assert.deepEqual(decodeReplay(bytes, split), live.recording)
+    }
+    await share(live.recording)
+  }
+})
+
+test('replay names reject invalid characters, excess length and truncation', () => {
+  const live = recordRun(new Set())
+  finish(live, tickLength)
+  for (const pseudo of ['abc', 'A'.repeat(maxPseudoLength + 1), 'A B', 'A\0B']) {
+    assert.throws(() => encodeReplay({ ...live.recording, pseudo }), /name/)
+  }
+  const bytes = encodeReplay({ ...live.recording, pseudo: 'A' })
+  assert.throws(() => decodeReplay(bytes.slice(0, -1)), /name/)
+  for (const byte of [0, 255]) {
+    bytes[bytes.length - 1] = byte
+    assert.throws(() => decodeReplay(bytes), /name/)
+  }
+  const oversized = encodeReplay(live.recording)
+  oversized[11] = maxPseudoLength + 1
+  assert.throws(() => decodeReplay(new Uint8Array([...oversized, ...Array(maxPseudoLength + 1).fill(65)])), /name/)
 })
 
 test('compression fits a file-only replay into a link and preserves every change', async () => {
@@ -126,6 +157,7 @@ test('compression fits a file-only replay into a link and preserves every change
     keys.add(tick % 2 ? 'KeyA' : 'KeyD')
     if (live.step()) break
   }
+  live.recording.pseudo = 'Z99'
   const file = encodeReplay(live.recording)
   assert.ok(Buffer.from(file).toString('base64url').length > maxLinkLength)
   const link = await replayLink(base, live.recording)
@@ -149,7 +181,7 @@ test('compressed links reject broken streams, excessive expansion and invalid ru
   assert.deepEqual(await decodeReplayLink(pack(split)), live.recording)
   await assert.rejects(decodeReplayLink(pack(split).slice(0, -4)))
   await assert.rejects(decodeReplayLink(pack(split.slice(0, -1))), /input/)
-  split[11] = 255
+  split[split.length - 2] = 255
   await assert.rejects(decodeReplayLink(pack(split)), /input/)
 })
 

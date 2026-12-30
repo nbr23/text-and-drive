@@ -66,7 +66,7 @@
       <header>
         <div id="dashcam">
           <strong>Replay</strong>
-          Dashcam <span id="timecode"></span>
+          <span id="replay-driver">Dashcam</span> <span id="timecode"></span>
         </div>
         <div id="hud">
           <span><b id="speed">0</b> <span id="speed-unit">KM/H</span></span>
@@ -105,6 +105,7 @@
         <p id="tagline">Driving is boring. A quick Snake game never hurt anyone.</p>
         <div id="outcome">
           <h2></h2>
+          <div id="replay-name" hidden>Driver <strong></strong></div>
           <button id="play-replay" aria-label="Play replay" hidden>
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path fill="currentColor" d="M6 3L21 12L6 21Z" />
@@ -124,6 +125,12 @@
             </thead>
             <tbody></tbody>
           </table>
+          <form id="name-entry" hidden>
+            <label for="pseudo">Your name <small>Shown in replay</small></label>
+            <input id="pseudo" autocomplete="off" spellcheck="false" />
+            <button id="save-name">Save</button>
+            <button id="skip-name">Skip</button>
+          </form>
         </div>
         <div id="actions">
           <div id="run-actions">
@@ -150,6 +157,10 @@
             <span><kbd>S</kbd> Brake</span>
             <span id="snakeKeys"><kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> Snake</span>
             <span><kbd>Esc</kbd> Pause</span>
+            <span class="name-key"><kbd>↑</kbd><kbd>↓</kbd> Change</span>
+            <span class="name-key"><kbd>←</kbd><kbd>→</kbd> Move</span>
+            <span class="name-key"><kbd>Enter</kbd> Confirm</span>
+            <span class="name-key"><kbd>Esc</kbd> Cancel</span>
           </div>
         </div>
         <button id="open-replay">Open replay file</button>

@@ -1,10 +1,10 @@
 import { directions, drivingInput, newRun, turn, update } from './simulation.js'
 
-export const rulesVersion = 1
+export const rulesVersion = 3
 
 export function recordRun(keys, { seed, debug } = {}) {
   const run = newRun({ seed, debug })
-  const recording = debug ? null : { rulesVersion, seed: run.seed, ticks: 0, inputs: [] }
+  const recording = debug ? null : { rulesVersion, seed: run.seed, ticks: 0, inputs: [], pseudo: '' }
   let previous = { steer: 0, brake: false }
 
   function press(code) {
