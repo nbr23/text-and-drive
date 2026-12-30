@@ -393,6 +393,11 @@ async function game() {
     glass.wipe(run.time)
     audio.wipe()
   }
+  function sayRemark(remark) {
+    const [line] = remarks[remark]
+    caption = '“' + line + '”'
+    remarkUntil = run.time + Math.max(1.5, audio.speak(remark * driverVoiceCount + driverVoice))
+  }
   const events = {
     press: handset.press,
     act(action) {
@@ -408,11 +413,8 @@ async function game() {
       $('#health').animate([{ transform: 'scale(1.25)' }, { transform: 'scale(1)' }], 350)
     },
     hit(person) {
-      const remark = (run.kills - 1) % remarks.length
-      const [line] = remarks[remark]
-      caption = '“' + line + '”'
       audio.impact(false)
-      remarkUntil = run.time + Math.max(1.5, audio.speak(remark * driverVoiceCount + driverVoice))
+      if (!audio.isSpeaking()) sayRemark((run.kills - 1) % remarks.length)
       shake = 0.089
       impactUntil = run.time + impactAlertSeconds
       glass.blood(800 + (person.x - run.x) * 335, 385, 0.98, run.time)
@@ -449,7 +451,7 @@ async function game() {
       $('#percent').textContent = run.health + '%'
       $('#health').classList.toggle('critical', run.health <= 25)
     }
-    if (mode === 'running') $('#remark').textContent = run.time < remarkUntil ? caption : ''
+    if (mode === 'running') $('#remark').textContent = run.time < remarkUntil || audio.isSpeaking() ? caption : ''
   }
   function frame(time) {
     const delta = Math.max(0, Math.min((time - last) / 1000, 0.15))

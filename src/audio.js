@@ -205,6 +205,10 @@ export function audioSystem(remarkClips, hornClip) {
     return buffer.duration
   }
 
+  function isSpeaking() {
+    return Boolean(voice)
+  }
+
   function stopSpeaking() {
     if (!voice) return
     voice.onended = null
@@ -219,5 +223,5 @@ export function audioSystem(remarkClips, hornClip) {
     return muted
   }
 
-  return { start, throttle, tone, impact, wipe, honk, speak, stopSpeaking, toggle }
+  return { start, throttle, tone, impact, wipe, honk, speak, isSpeaking, stopSpeaking, toggle }
 }
