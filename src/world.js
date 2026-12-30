@@ -144,7 +144,7 @@ export function world(canvas, walls, billboards, wardrobe, mirror) {
         pose(actor, run.time, secondsAway(run, actor))
         const place = blend(actor, run.lag)
         group.position.x += place('x') - actor.x
-        group.position.z = -place('z')
+        group.position.z -= place('z') - actor.z
       }
       shadows.instanceMatrix.needsUpdate = true
       drawMirror(view, shake)

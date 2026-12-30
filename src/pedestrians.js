@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { figure } from './figure.js'
 import { flipPhone, hold } from './flipphone.js'
+import { tumbler } from './tumble.js'
 
 const man = { chest: 41, waist: 35, hips: 36, depth: 27, stride: 148, swing: 0.36, neck: 6.6, armSize: 1, handSize: 1 }
 const woman = {
@@ -44,7 +45,7 @@ const noticeSeconds = 0.6
 const panicSeconds = 0.3
 const phoneChance = 1 / 46
 
-function step({ thigh, shin, foot, side }, phase, style, height, walking, hit) {
+function step({ thigh, shin, foot }, phase, style, height, walking) {
   const swing = smoothstep(phase, 0.52, 1)
   const toe = smoothstep(phase, 0.365, 0.59) * (1 - smoothstep(phase, 0.59, 0.86))
   const heel = 1 - smoothstep(phase, 0, 0.09) + smoothstep(phase, 0.84, 1)
@@ -56,20 +57,18 @@ function step({ thigh, shin, foot, side }, phase, style, height, walking, hit) {
   const drop = height - (ankleHeight * cos + pivot * sin + walking * 4 * Math.sin(Math.PI * swing))
   const bend = Math.acos(Math.min(1, Math.hypot(forward, drop) / legLength))
   const reach = Math.atan2(forward, drop) + bend
-  thigh.rotation.x = (-reach + hit * side * 3) * (1 - hit)
-  thigh.rotation.z = hit * side * (style.chest / 2 - style.hips / 4) / legLength
-  shin.rotation.x = (2 * bend + hit * 2) * (1 - hit)
-  foot.rotation.x = (pitch + reach - 2 * bend) * (1 - hit)
+  thigh.rotation.set(-reach, 0, 0)
+  shin.rotation.set(2 * bend, 0, 0)
+  foot.rotation.set(pitch + reach - 2 * bend, 0, 0)
 }
 
-function swingArm({ upper, lower, side }, style, sway, hit) {
+function swingArm({ upper, lower, side }, style, sway) {
   const swing = side * sway * style.swing
   const carrying = style.bag && side > 0
   const shoulder = carrying ? 0.28 + swing * 0.2 : 0.11 + swing
   const elbow = style.top === 'sport' ? 0.91 : 0.35
-  upper.rotation.x = (shoulder + hit * 5) * (1 - hit)
-  upper.rotation.z = side * (0.11 + 0.45 * hit) * (1 - hit)
-  lower.rotation.x = (carrying ? -1.53 : swing * 0.5 - elbow) * (1 - hit)
+  upper.rotation.set(shoulder, 0, side * 0.11)
+  lower.rotation.set(carrying ? -1.53 : swing * 0.5 - elbow, 0, 0)
 }
 
 function reachArm({ upper, lower }, [lift, twist, spread, bend, roll], amount) {
@@ -89,13 +88,15 @@ function startledArm(side) {
 
 function pedestrian(style, index, random, wardrobe) {
   const group = new T.Group()
-  const { hips, torso: body, head: face, limbs, meshes, ground: shadowGround } = figure(style, wardrobe)
+  const body = figure(style, wardrobe)
+  const { hips, torso, head, limbs, meshes, ground: shadowGround } = body
+  const tumble = tumbler(group, body, style.pack || style.bag)
   group.add(hips, ...meshes)
   const height = style.height / 100
   const scale = height / (style.kid ? 188 : 180)
   const stride = style.stride * scale
   group.scale.setScalar(scale)
-  let lastActor, lastX, lastTime, phase, walking, alarm, phone, phoneSide
+  let lastActor, lastX, lastTime, yaw, phase, walking, alarm, phone, phoneSide
 
   function pose(person, time, secondsAway = Infinity) {
     const { x, z, velocity, hit } = person
@@ -104,7 +105,7 @@ function pedestrian(style, index, random, wardrobe) {
     const fright = style.jumpy ? 1 - smoothstep(secondsAway, panicSeconds, noticeSeconds) : 0
     if (lastActor !== person) {
       phase = (index * 0.38) % 1
-      group.rotation.y = facing
+      yaw = facing
       walking = person.wait > 0 ? 0 : 1
       alarm = fright
       lastActor = person
@@ -120,35 +121,36 @@ function pedestrian(style, index, random, wardrobe) {
       phase = (phase + distance / stride) % 1
       walking = damp(walking, distance || hit ? 1 : 0, 14, dt)
       alarm = damp(alarm, fright, 16, dt)
-      group.rotation.y = damp(group.rotation.y, facing, 10, dt)
+      yaw = damp(yaw, facing, 10, dt)
     }
     lastX = x
     lastTime = time
     const angle = phase * 2 * Math.PI
-    const motion = walking * (1 - hit)
-    const upright = 1 - hit
-    const shock = phoneSide ? 0 : alarm * upright
-    const sway = Math.cos(angle) * motion * (1 - shock)
+    const shock = phoneSide ? 0 : alarm
+    const sway = Math.cos(angle) * walking * (1 - shock)
     const bounce = Math.cos(2 * angle + 0.38)
     const glance = phoneSide ? 0 : smoothstep(Math.sin(time * 1.5 + index * 2.4), 0.6, 1)
-    const turn = lerp(glance * 0.58, 1.15, shock) * direction * upright
-    const bow = phoneSide ? 0.5 * upright : 0
-    hips.position.y = 91.3 - motion * 2.75 * (style.stride / 145) ** 2 * (1 + bounce)
-    const lean = (style.stoop ?? 0.045) + 0.016 * bounce * motion
-    body.rotation.set(lean - shock * 0.12, sway * 0.13 - shock * direction * 0.35, -0.043 * Math.sin(angle) * motion)
-    face.rotation.set(bow - lean * 0.7, -sway * 0.09 - turn, -body.rotation.z * 0.8)
+    const turn = lerp(glance * 0.58, 1.15, shock) * direction
+    const bow = phoneSide ? 0.5 : 0
+    hips.position.y = 91.3 - walking * 2.75 * (style.stride / 145) ** 2 * (1 + bounce)
+    const lean = (style.stoop ?? 0.045) + 0.016 * bounce * walking
+    torso.rotation.set(lean - shock * 0.12, sway * 0.13 - shock * direction * 0.35, -0.043 * Math.sin(angle) * walking)
+    head.rotation.set(bow - lean * 0.7, -sway * 0.09 - turn, -torso.rotation.z * 0.8)
     for (const limb of limbs) {
-      swingArm(limb, style, sway, hit)
-      if (limb.side === phoneSide) reachArm(limb, textingArm(limb.side), upright)
+      swingArm(limb, style, sway)
+      if (limb.side === phoneSide) reachArm(limb, textingArm(limb.side), 1)
       else reachArm(limb, startledArm(limb.side), shock)
       const cycle = limb.side < 0 ? (phase + 0.5) % 1 : phase
-      step(limb, cycle, style, hips.position.y, walking, hit)
+      step(limb, cycle, style, hips.position.y, walking)
     }
     const ground = 0.12 * smoothstep(Math.abs(x), 7.43, 7.95)
-    const lift = 8 * hit * (1 - hit) + hit * scale * (style.chest / 2 + style.depth / 8 + 4.5)
-    group.position.set(x - direction * hit * 2, ground + 0.015 + lift, -z)
-    group.rotation.x = hit * 2.5 * Math.PI
     shadowGround.value = ground
+    if (hit) {
+      tumble(person, yaw, ground)
+      return
+    }
+    group.position.set(x, ground + 0.015, -z)
+    group.rotation.set(0, yaw, 0)
   }
 
   return { group, pose }

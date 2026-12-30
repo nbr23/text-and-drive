@@ -120,3 +120,25 @@ test('about one pedestrian in 46 is on the phone', () => {
   const oneIn = people.length * 600 / phones
   assert.ok(oneIn > 38 && oneIn < 56, `one in ${oneIn}`)
 })
+
+test('hit pedestrians land limp in varied poses, touching the road without sinking into it', () => {
+  for (const impactSpeed of [6, 20]) {
+    const footprints = new Set()
+    for (const { group, pose } of pedestrians(maxPedestrians, randomSource(8))) {
+      const person = { x: 0, z: 13, velocity: 1.3 + footprints.size * 0.02137, hit: 0, impactSpeed }
+      pose(person, 0)
+      for (let frame = 1; frame <= 20; frame++) {
+        person.hit = frame / 20
+        pose(person, frame / 20)
+        assert.ok(bounds(group).min.y > -0.03)
+      }
+      const { min, max } = bounds(group)
+      assert.ok(min.y < 0.03)
+      assert.ok(max.y < 0.75)
+      footprints.add(`${(max.x - min.x).toFixed(2)} ${(max.z - min.z).toFixed(2)}`)
+      pose(person, 2)
+      assert.deepEqual(bounds(group), new T.Box3(min, max))
+    }
+    assert.ok(footprints.size > maxPedestrians / 2)
+  }
+})
