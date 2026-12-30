@@ -206,6 +206,7 @@ async function game() {
     $('#replay').hidden = debug || !(next === 'over' || (next === 'paused' && session.replaying))
     $('#replay').textContent = next === 'paused' ? 'New run' : 'Watch replay'
     $('#replay-controls').hidden = !session.replaying || !['running', 'paused'].includes(next)
+    $('#restart-replay').hidden = next === 'paused' && run.ticks === 0
     $('#replay-result').hidden = next !== 'over' || !session.replaying
     $('#share').hidden = true
     $('#replay-link').hidden = true
@@ -225,11 +226,19 @@ async function game() {
       $('#replay-speed').textContent = '1×'
     }
   }
-  function start(nextSession) {
+  function start(nextSession, { autoplay = false } = {}) {
     if ((mode === 'running' && !nextSession) || mode === 'impact') return
-    audio.start()
-    if (mode !== 'paused' || nextSession) {
-      if (mode === 'over' || nextSession) reset(nextSession ?? recordRun(keys, { debug }))
+    const audioReady = audio.start()
+    if (mode === 'over' || nextSession) reset(nextSession ?? recordRun(keys, { debug }))
+    if (autoplay && !audioReady) {
+      enter('paused')
+      $('h2').textContent = 'Dashcam replay'
+      $('#outcome p').textContent = 'Press Enter or Space to play with sound.'
+      $('#start span').textContent = 'Play replay'
+      render()
+      return
+    }
+    if (run.ticks === 0) {
       if (!session.replaying || driverVoice === undefined) driverVoice = Math.floor(Math.random() * driverVoiceCount)
       audio.tone(180, 520, 0.36, 0.12)
     }
@@ -388,7 +397,7 @@ async function game() {
       $('#replay-status').textContent = 'Invalid or incompatible replay link.'
       return
     }
-    start(replayRun(recording))
+    start(replayRun(recording), { autoplay: true })
   }
   $('#open-replay').onclick = () => $('#replay-file').click()
   $('#replay-file').onchange = async (event) => {

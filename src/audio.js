@@ -79,6 +79,7 @@ export function audioSystem(remarkClips) {
       })
     }
     context.resume()
+    return context.state === 'running'
   }
 
   function throttle(run) {
