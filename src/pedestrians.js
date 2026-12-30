@@ -25,7 +25,7 @@ const cast = [
     cut: 'bob', top: 'tee' },
   { ...man, outfit: 'rust-hoodie', height: 172, hat: 'beanie', hatColor: 'knit', top: 'hoodie', pack: 'olive' },
   { ...woman, outfit: 'magenta-track', height: 169, cut: 'bob', top: 'track' },
-  { ...man, outfit: 'road-worker', jumpy: true, height: 177, chest: 46, waist: 42, depth: 31, neck: 7.4, hat: 'hardhat', hatColor: 'yellow',
+  { ...man, outfit: 'road-worker', jumpy: true, moustache: true, height: 177, chest: 46, waist: 42, depth: 31, neck: 7.4, hat: 'hardhat', hatColor: 'yellow',
     top: 'vest', shoe: 'boot' },
   { ...child, outfit: 'pink-hoodie-girl', height: 132, cut: 'puffs', top: 'hoodie', pack: 'teal' },
   { ...man, outfit: 'olive-jacket', jumpy: true, height: 168, stride: 125, swing: 0.21, stoop: 0.15, cut: 'bald', top: 'jacket', shoe: 'leather' },
@@ -89,7 +89,7 @@ function startledArm(side) {
 function pedestrian(style, index, random, wardrobe) {
   const group = new T.Group()
   const body = figure(style, wardrobe)
-  const { hips, torso, head, limbs, meshes, ground: shadowGround, map } = body
+  const { hips, torso, head, limbs, meshes, ground: shadowGround, map, wear } = body
   const [, shadow] = meshes
   const phone = flipPhone()
   const tumble = tumbler(group, body, style.pack || style.bag)
@@ -112,6 +112,7 @@ function pedestrian(style, index, random, wardrobe) {
       walking = person.wait > 0 ? 0 : 1
       alarm = fright
       lastActor = person
+      wear((count) => Math.floor(random() * count))
       phoneSide = random() < phoneChance ? -direction : 0
       if (phoneSide) hold(phone, limbs.find(({ side }) => side === phoneSide))
       else phone.removeFromParent()
@@ -153,7 +154,7 @@ function pedestrian(style, index, random, wardrobe) {
     group.rotation.set(0, yaw, 0)
   }
 
-  return { group, pose, shadow, map }
+  return { group, pose, shadow, map, wear }
 }
 
 export function pedestrians(count, random = Math.random, wardrobe) {

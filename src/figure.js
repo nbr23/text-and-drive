@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { dyeing } from './dyes.js'
 import { addHead } from './head.js'
 import { atlas, cell, curve, halves, sample, sculpture, spot } from './sculpture.js'
 import { shadowMaterial, sunsetMaterial } from './sunset.js'
@@ -346,11 +347,12 @@ export function figure(style, wardrobe) {
   joints.hips.updateMatrixWorld(true)
   skin.calculateInverses()
   const map = wardrobe ? dress(style, wardrobe) : null
-  const meshes = [sunsetMaterial(map), shadowMaterial(ground)].map((material) => {
+  const { uniforms, wear } = dyeing(style)
+  const meshes = [sunsetMaterial(map, uniforms), shadowMaterial(ground)].map((material) => {
     const mesh = new T.SkinnedMesh(geometry, material)
     mesh.bind(skin, new T.Matrix4())
     mesh.frustumCulled = false
     return mesh
   })
-  return { ...joints, meshes, ground, map }
+  return { ...joints, meshes, ground, map, wear }
 }

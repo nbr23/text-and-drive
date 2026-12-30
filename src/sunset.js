@@ -1,11 +1,16 @@
 import * as T from 'three'
+import { dyeFragment, dyePars } from './dyes.js'
 
 export const sunlight = new T.Vector3(0.22, 0.55, -1)
 
-export function sunsetMaterial(map) {
+export function sunsetMaterial(map, dyes) {
   const material = new T.MeshLambertMaterial({ vertexColors: true, map })
   material.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+    Object.assign(shader.uniforms, dyes)
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + dyePars)
+      .replace('#include <map_fragment>', '#include <map_fragment>\n' + dyeFragment)
+      .replace('#include <opaque_fragment>', `
       vec3 toEye = normalize(vViewPosition);
       vec3 toSun = directionalLights[0].direction;
       float edge = pow(1.0 - saturate(dot(normal, toEye)), 2.0);
