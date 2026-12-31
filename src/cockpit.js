@@ -169,14 +169,14 @@ export function phone(canvas, image) {
   const originalSpan = new Vector2(300, 60)
   const span = new Vector2()
   let tap
-  function screen(snake) {
+  function screen(snake, showHead = true) {
     ctx.save()
     ctx.translate(228, 171)
     ctx.scale(466 / 460, 455 / 448)
     ctx.beginPath()
     ctx.roundRect(0, 0, 460, 448, 7)
     ctx.clip()
-    drawScreen(ctx, snake)
+    drawScreen(ctx, snake, showHead)
     ctx.restore()
   }
   function press([dx, dy]) {
@@ -216,7 +216,7 @@ export function phone(canvas, image) {
   return { screen, press, animate, reset }
 }
 
-function drawScreen(ctx, snake) {
+function drawScreen(ctx, snake, showHead) {
   const background = ctx.createLinearGradient(0, 0, 0, 448)
   background.addColorStop(0, '#c9f670')
   background.addColorStop(0.48, '#b6e84e')
@@ -243,6 +243,7 @@ function drawScreen(ctx, snake) {
   }
   ctx.fillStyle = '#203010'
   snake.body.forEach(([x, y], i) => {
+    if (!i && !showHead) return
     ctx.fillRect(x * 21, y * 21, 20, 20)
     if (!i) {
       const [dx, dy] = snake.direction

@@ -49,6 +49,8 @@ const roadUnits = useMiles
 const distanceUnit = useMiles ? 'mi' : 'm'
 const driverVoiceCount = 2
 const impactAlertSeconds = 1.5
+const endingDelay = { crash: 760, snake: 1400 }
+const headBlink = { interval: 140, count: 8 }
 const actionKeys = { KeyE: 'wipe', KeyQ: 'honk' }
 const remarks = [
   ['Oopsie!', oopsie, oopsieFemale],
@@ -371,8 +373,8 @@ async function game() {
       $('#flash').animate([{ opacity: 1 }, { opacity: 0 }], 420)
     } else {
       audio.tone(790, 80, 0.83, 0.29)
-      for (let i = 0; i < 8; i++) {
-        setTimeout(() => handset.screen(i % 2 ? run.snake : null), i * 65)
+      for (let i = 0; i < headBlink.count; i++) {
+        setTimeout(() => handset.screen(run.snake, i % 2 === 1), i * headBlink.interval)
       }
     }
     const meters = Math.floor(run.z)
@@ -398,7 +400,7 @@ async function game() {
       if (debug) return
       const { recording } = session
       showResults(recording, scores, score, () => mode === 'over' && session.recording === recording)
-    }, 760)
+    }, endingDelay[reason])
   }
   function runWipers() {
     glass.wipe(run.time)
