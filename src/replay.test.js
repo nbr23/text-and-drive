@@ -96,7 +96,9 @@ test('playback rejects incompatible rules and unfinished or truncated runs', () 
   const { recording } = live
   assert.throws(() => replayRun(recording), /Incomplete/)
   finish(live, tickLength)
-  assert.throws(() => replayRun({ ...recording, rulesVersion: recording.rulesVersion + 1 }), /version/)
+  for (const version of [rulesVersion - 1, rulesVersion + 1]) {
+    assert.throws(() => replayRun({ ...recording, rulesVersion: version }), /version/)
+  }
   const truncated = replayRun({ ...recording, ticks: recording.ticks - 1 })
   assert.throws(() => finish(truncated, tickLength), /wrong tick/)
 })
@@ -238,27 +240,6 @@ test('replays reproduce wiping and honking, and reject actions while a hand is b
   assert.deepEqual(playback.run, { ...live.run, lag: playback.run.lag, random: playback.run.random })
   const inputs = live.recording.inputs.toSpliced(2, 0, { tick: 50, action: 'honk' })
   assert.throws(() => finish(replayRun({ ...live.recording, inputs }), tickLength), /action/)
-})
-
-test('a replay shared before wipers and horn existed plays back to the same result', async () => {
-  const recording = await decodeReplayLink('#replay=AwAAEJIAAAOHAAkDT0xEggXhA4YKhwrkCIEKiAWACuED')
-  assert.equal(recording.pseudo, 'OLD')
-  const { result } = finish(replayRun(recording), tickLength)
-  assert.deepEqual(result, { ending: 'snake', ticks: 903, score: 0, distance: 74.10983632540068, kills: 2 })
-})
-
-test('a version 3 replay that crashes in late traffic keeps the traffic and Snake speed it was recorded with', async () => {
-  const recording = await decodeReplayLink('#replay=~Y2ZgYNBnYFCXZghhCjPm4GRj52BiBEEGRhCbgREEmRg5YYJs7DAhhDqYCBtMBFkN5w2Wk0xbWLtZlrC6GQkyMjMKM91hmsz6mbmF9QojWECIaTtjJwuUKXCb-S1EWJBxPtNkJmOIcEIpRIypg3kpTNcRRn6o4H3mQv1ZTAA')
-  assert.equal(recording.rulesVersion, 3)
-  assert.deepEqual(decodeReplay(encodeReplay(recording)), recording)
-  const { run, step } = replayRun(recording)
-  let ending
-  while (!ending) ending = step()
-  assert.equal(ending, 'crash')
-  assert.deepEqual([run.ticks, run.snake.score, run.kills], [10011, 1, 9])
-  assert.ok(Math.abs(run.z - 2478.5702981253094) < 1e-6)
-  const current = replayRun({ ...recording, rulesVersion })
-  assert.throws(() => { while (!current.step()); }, /wrong tick/)
 })
 
 test('a replay reproduces flooring it, including while steering, honking and braking', async () => {

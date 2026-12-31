@@ -55,18 +55,18 @@ export const vehicleSizes = {
 const spawnClearance = Math.max(...Object.values(vehicleSizes).map((size) => size.length)) / 2 + crossingStopGap
 const followerReach = playerHalfLength + vehicleSizes.sedan.length / 2
 const trafficStages = [
-  { start: 4, limit: 1, interval: 7 },
-  { start: 30, limit: 2, interval: 3 },
+  { start: 4, limit: 2, interval: 3 },
   { start: 50, limit: 3, interval: 2 },
   { start: 70, limit: 4, interval: 1 },
   { start: 90, limit: maxTrafficAhead, interval: 0 },
 ]
 const trafficPlan = [
   { x: lanes[0], start: trafficStages[0].start, velocity: -9 },
-  { x: lanes[2], start: 16, velocity: 8 },
+  { x: lanes[2], start: 8, velocity: 8 },
   { x: lanes[1], start: 31, velocity: -12 },
-  { x: lanes[3], start: 38, velocity: 11 },
+  { x: lanes[3], start: 14, velocity: 11, openingVelocity: 8 },
 ]
+const openingEnd = 60
 export const handActions = {
   wipe: { hand: 'wheel', ticks: Math.round(0.8 / tickLength) },
   honk: { hand: 'phone', ticks: Math.round(0.6 / tickLength) },
@@ -165,7 +165,7 @@ export function stepSnake(snake, random) {
   return true
 }
 
-export function newRun({ debug = false, seed = freshSeed(), random, steadyTraffic = false, steepSnake = false } = {}) {
+export function newRun({ debug = false, seed = freshSeed(), random } = {}) {
   const streams = random ? { traffic: random, pedestrians: random, food: random } : randomStreams(seed)
   const followingDistance = followerSpeed * (6 + streams.traffic() * 2)
   const run = {
@@ -189,8 +189,6 @@ export function newRun({ debug = false, seed = freshSeed(), random, steadyTraffi
     kills: 0,
     snake: debug ? null : newSnake(),
     traffic: [],
-    steadyTraffic,
-    steepSnake,
     lastTrafficSpawn: -Infinity,
     vehiclePool: [],
     pedestrians: [],
@@ -242,14 +240,13 @@ function crossingDistance(pedestrians, x, z, velocity, { width, length }) {
   return Math.max(0, distance)
 }
 
-function sideGap({ steadyTraffic, time }) {
-  if (steadyTraffic) return 0
+function sideGap({ time }) {
   const { start, widest, narrowest, shrink } = passingGap
   return Math.max(narrowest, widest - Math.max(0, time - start) * shrink)
 }
 
-function driverHabits(run, { velocity }) {
-  if (run.steadyTraffic) return { velocity }
+function driverHabits(run, lane) {
+  const velocity = run.time < openingEnd ? lane.openingVelocity ?? lane.velocity : lane.velocity
   const random = run.random.traffic
   return {
     velocity: velocity * (1 + (random() * 2 - 1) * cruiseVariation),
@@ -311,7 +308,7 @@ function spawnTraffic(run, dt) {
       return car.z + size.length / 2 > run.z - playerHalfLength
     })
     if (ahead.length >= stage.limit) return
-    if (run.time < 60 && lane.velocity > 0 && ahead.some((car) => car.velocity > 0)) continue
+    if (run.time < openingEnd && lane.velocity > 0 && ahead.some((car) => car.velocity > 0)) continue
     let z = run.z + 130 + run.random.traffic() * 30
     const obstacles = []
     for (const car of run.traffic) {
@@ -502,8 +499,7 @@ function updateBrakeDive(run, dt) {
   run.brakeDive += run.brakeDiveVelocity * dt
 }
 
-export function snakeInterval({ snake, time, steepSnake }) {
-  if (steepSnake) return Math.max(0.18, 0.36 - snake.score * 0.012 - time * 0.0008)
+export function snakeInterval({ snake, time }) {
   const { slowest, fastest, ramp, secondsPerPoint } = snakePace
   const progress = snake.score + time / secondsPerPoint
   return fastest + (slowest - fastest) * Math.exp(-progress / ramp)

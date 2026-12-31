@@ -1,14 +1,9 @@
 import { directions, drivingInput, newRun, startAction, turnSnake, update } from './simulation.js'
 
 export const rulesVersion = 4
-const supportedRules = {
-  3: { steadyTraffic: true, steepSnake: true },
-  [rulesVersion]: {},
-}
 
-export function rulesFor(version) {
-  if (!Object.hasOwn(supportedRules, version)) throw new Error('Unsupported replay rules version')
-  return supportedRules[version]
+export function checkRules(version) {
+  if (version !== rulesVersion) throw new Error('Unsupported replay rules version')
 }
 
 export function recordRun(keys, { seed, debug } = {}) {
@@ -44,9 +39,9 @@ export function recordRun(keys, { seed, debug } = {}) {
 
 export function replayRun(recording) {
   const { seed, ticks, inputs } = recording
-  const rules = rulesFor(recording.rulesVersion)
+  checkRules(recording.rulesVersion)
   if (!Number.isSafeInteger(ticks) || ticks < 1) throw new Error('Incomplete replay')
-  const run = newRun({ seed, ...rules })
+  const run = newRun({ seed })
   let input = { steer: 0, brake: false, gas: false }
   let index = 0
 

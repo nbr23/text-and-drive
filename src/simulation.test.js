@@ -124,7 +124,7 @@ test('Snake can still end a run before traffic arrives', () => {
 test('debug runs keep driving without Snake ticks or losses', () => {
   const run = newRun({ debug: true })
   assert.equal(run.snake, null)
-  assert.equal(drive(run, 17, [], undefined, assert.fail), undefined)
+  assert.equal(drive(run, 12, [], undefined, assert.fail), undefined)
   assert.equal(drive(run, 24), 'crash')
 })
 
@@ -142,21 +142,52 @@ test('pedestrians already mid-crossing count once per hit in the right lane', ()
 
 test('the first slower car leaves room to pass on the right', () => {
   const run = newRun({ random: () => 0.5 })
-  assert.equal(play(run, 19.5), undefined)
-  const ahead = run.traffic.filter((car) => car.z >= run.z)
+  assert.equal(play(run, 11.5), undefined)
+  const ahead = run.traffic.filter((car) => car.z >= run.z && car.velocity > 0)
   assert.equal(ahead.length, 1)
   assert.equal(ahead[0].x, run.x)
-  assert.ok(ahead[0].velocity > 0)
-  assert.equal(play(run, 9, (_, keys) => {
+  assert.equal(play(run, 6, (_, keys) => {
     if (run.x < 4.65) keys.add('KeyD')
     else keys.delete('KeyD')
   }), undefined)
   assert.ok(ahead[0].z < run.z)
-  assert.ok(run.traffic.every((car) => car.x < run.x))
+  const next = run.traffic.filter((car) => car.z >= run.z && car.velocity > 0)
+  assert.deepEqual(next.map((car) => car.x), [lanes[3]])
+})
+
+test('slow opening traffic keeps either right lane from staying clear, but swapping lanes gets past it', () => {
+  for (const lane of [2, 3]) {
+    let longest = 0
+    for (let seed = 1; seed <= 40; seed++) {
+      const run = newRun({ seed, debug: true })
+      run.x = lanes[lane]
+      assert.equal(drive(run, 40), 'crash')
+      longest = Math.max(longest, run.time)
+    }
+    assert.ok(longest < 34)
+  }
+  for (let seed = 1; seed <= 40; seed++) {
+    const run = newRun({ seed, debug: true })
+    const driver = { lane: 0 }
+    while (run.time < 60) {
+      assert.equal(update(run, weave(run, driver)), undefined)
+      assert.ok(run.traffic.every((car) => car.velocity <= 8 * 1.2))
+    }
+  }
+})
+
+test('the outer right lane speeds up after the first minute', () => {
+  for (const [time, velocity] of [[59, 8], [60, 11]]) {
+    const run = emptyRoad(() => 0.5)
+    run.time = time
+    run.trafficPlan = run.trafficPlan.filter((lane) => lane.x === lanes[3])
+    drive(run, tickLength)
+    assert.deepEqual(run.traffic.map((car) => car.velocity), [velocity])
+  }
 })
 
 test('traffic capacity increases across all lanes at each time threshold', () => {
-  for (const [start, limit] of [[4, 1], [30, 2], [50, 3], [70, 4], [90, 12]]) {
+  for (const [start, limit] of [[4, 2], [50, 3], [70, 4], [90, 12]]) {
     const run = emptyRoad(() => 0)
     run.time = start - 0.05
     run.trafficPlan = [run.trafficPlan[0]]
@@ -456,10 +487,10 @@ test('braking cannot delay randomized traffic waves', () => {
     assert.equal(run.traffic.length, 1)
     assert.ok(run.z < 40)
     assert.equal(run.traffic[0].x, lanes[0])
-    drive(run, 6.9)
-    assert.ok(run.traffic.every((car) => car.z < run.z))
-    drive(run, 0.2)
-    assert.ok(run.traffic.some((car) => car.x === lanes[0] && car.z > run.z))
+    drive(run, 3.9)
+    assert.equal(run.traffic.length, 1)
+    drive(run, 0.1)
+    assert.deepEqual(run.traffic.map((car) => car.x), [lanes[0], lanes[2]])
   }
 })
 
@@ -578,7 +609,7 @@ test('steering off either side from the start crashes into a tree or lamp post a
 test('keeping Snake alive still requires avoiding slower traffic', () => {
   const run = newRun()
   assert.equal(play(run, 41), 'crash')
-  assert.ok(run.time > 22 && run.time < 30)
+  assert.ok(run.time > 12 && run.time < 25)
 })
 
 function movingCar() {
@@ -770,7 +801,7 @@ test('Snake rejects reversals and queues perpendicular turns', () => {
 })
 
 test('Snake keeps speeding up gently long after the first apples without passing its top speed', () => {
-  const interval = (score, time, options) => snakeInterval({ ...newRun(options), snake: { score }, time })
+  const interval = (score, time) => snakeInterval({ snake: { score }, time })
   const curve = [[0, 0], [5, 24], [10, 44], [20, 79], [30, 110], [40, 138], [60, 191]].map((at) => interval(...at))
   assert.equal(curve[0], 0.36)
   for (let i = 1; i < curve.length; i++) assert.ok(curve[i] < curve[i - 1] - 0.005)
@@ -778,8 +809,6 @@ test('Snake keeps speeding up gently long after the first apples without passing
   assert.ok(curve[4] > 0.2)
   assert.ok(interval(0, 60) < interval(0, 0))
   assert.ok(interval(300, 1000) >= 0.18)
-  const steep = [[5, 20], [15, 50], [40, 138]].map(([score, time]) => interval(score, time, { steepSnake: true }))
-  assert.deepEqual(steep, [0.36 - 5 * 0.012 - 20 * 0.0008, 0.18, 0.18])
 })
 
 test('Snake moves once per interval', () => {
@@ -794,7 +823,7 @@ test('Snake moves once per interval', () => {
   assert.equal(run.snake.body[0][0], start + 1)
 })
 
-const scriptedSeed = 309
+const scriptedSeed = 961
 const scriptedTurns = {
   447: 'ArrowDown',
   614: 'ArrowLeft',

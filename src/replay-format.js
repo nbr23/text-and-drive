@@ -1,4 +1,4 @@
-import { replayRun, rulesFor } from './replay.js'
+import { checkRules, replayRun } from './replay.js'
 import { tickLength } from './simulation.js'
 
 const turns = ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft']
@@ -65,7 +65,7 @@ export function decodeReplay(bytes, split = false) {
   if (bytes.length < headerSize || bytes.length > maxReplayBytes) throw new Error('Invalid replay size')
   const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   const rulesVersion = header.getUint8(0)
-  rulesFor(rulesVersion)
+  checkRules(rulesVersion)
   const seed = header.getUint32(1)
   const ticks = header.getUint32(5)
   const count = header.getUint16(9)
