@@ -117,14 +117,6 @@ main > * {
   height: 100%;
   pointer-events: none;
 }
-#sky {
-  background-size: 100% 100%;
-  filter: saturate(0.65);
-  width: 128%;
-  height: 56%;
-  left: -21.9%;
-  top: -16%;
-}
 [data-mode='ready'] #mirror {
   visibility: hidden;
 }
@@ -169,7 +161,6 @@ main > * {
   aspect-ratio: 4;
   transform: scaleX(-1);
   border-radius: 1.12em 1.12em 0.83em 0.83em;
-  background: linear-gradient(#819498, #ffcea3 34%);
   box-shadow: 0 0.08em 0.12em #977962, 0 0 0 0.18em #090809;
 }
 #dash {

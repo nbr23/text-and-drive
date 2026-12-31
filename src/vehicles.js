@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { vehicleSizes } from './simulation.js'
 import { batch, box, glowTexture, surface } from './street.js'
-import { shadowMaterial } from './sunset.js'
+import { brightenAtNight, shadowMaterial } from './sunset.js'
 
 const glass = 0x292635
 const trim = 0x211e26
@@ -559,7 +559,7 @@ export function vehicleFleet() {
   }
   const driverModel = driver()
   const glow = glowTexture()
-  const headlight = lamps(glow, 0xffce78)
+  const headlight = brightenAtNight(lamps(glow, 0xffce78))
   const taillight = lamps(glow, 0xff1905, { blending: T.NormalBlending, fog: false })
   const brakeHalo = lamps(glow, 0xff1408, { blending: T.NormalBlending, fog: false })
   const brakeCore = lamps(glow, 0xffa078, { fog: false })

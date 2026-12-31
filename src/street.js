@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import {
   blockLength, blocksBehind, crosswalk, guardrailX, poles, randomSource, roadsideObstacles, signalInterval, vehicleSizes,
 } from './simulation.js'
+import { lampGlowMaterial, nightUniforms, streetMaterial } from './sunset.js'
 
 export const sectionCount = blocksBehind + 4
 
@@ -25,8 +26,9 @@ export function glowTexture() {
   return new T.CanvasTexture(ctx.canvas)
 }
 
-function texture(source) {
+function texture(source, glow = 0) {
   const map = new T.CanvasTexture(source.canvas)
+  map.userData.glow = glow
   map.colorSpace = T.SRGBColorSpace
   map.anisotropy = 4
   return map
@@ -197,14 +199,14 @@ function signTexture(image) {
     ctx.font = font ?? '88px anton'
     ctx.fillText(label, x + 256, y + 66, 464)
   }
-  return texture(ctx)
+  return texture(ctx, 0.7)
 }
 
 function wallTextures(image) {
   const crop = (x, y, w, h) => {
     const ctx = surface(w, h)
     ctx.drawImage(image, x, y, w, h, 0, 0, w, h)
-    return texture(ctx)
+    return texture(ctx, 0.75)
   }
   const brick = surface(768, 256)
   for (let x = 0; x < 768; x += 256) {
@@ -235,6 +237,10 @@ export function box(group, x, y, z, w, h, d, color, map, rotation = 0) {
   return item
 }
 
+function lamp(...part) {
+  box(...part).userData.lamp = 1
+}
+
 function beam(group, start, end, size, color) {
   const from = new T.Vector3(...start),
     to = new T.Vector3(...end)
@@ -247,7 +253,7 @@ export function batch(group) {
   const buckets = new Map()
   const normal = new T.Vector3()
   for (const part of group.children) {
-    const { color, map } = part.userData
+    const { color, map, lamp = 0 } = part.userData
     if (!buckets.has(map)) buckets.set(map, [])
     part.updateMatrix()
     const geometry = new T.BufferGeometry().copy(part.geometry).applyMatrix4(part.matrix)
@@ -260,15 +266,13 @@ export function batch(group) {
       }
       geometry.setAttribute('color', colors)
     }
+    const lamps = new Float32Array(geometry.attributes.position.count).fill(lamp)
+    geometry.setAttribute('lamp', new T.BufferAttribute(lamps, 1))
     buckets.get(map).push(geometry)
   }
   group.clear()
   for (const [map, geometries] of buckets) {
-    if (!materials.has(map)) {
-      const material = new T.MeshBasicMaterial({ vertexColors: true, alphaTest: 0.4 })
-      if (map) material.map = map
-      materials.set(map, material)
-    }
+    if (!materials.has(map)) materials.set(map, streetMaterial(map))
     group.add(new T.Mesh(mergeGeometries(geometries), materials.get(map)))
   }
   return group
@@ -278,14 +282,16 @@ function ground(group, x, z, w, length, color, map, y = 0.012) {
   box(group, x, y, z, w, length, 0, color, map).rotation.x = -Math.PI / 2
 }
 
-function streetLight(group, side, z) {
+function streetLight(group, side, z, glow) {
   const x = side * 8.35
   box(group, x, 3.75, z, 0.14, 7.5, 0.14, 0x473d40)
   box(group, x, 0.55, z, 0.32, 1.1, 0.32, 0x343137)
   beam(group, [x, 7.5, z], [side * 6.85, 8.35, z], 0.12, 0x504041)
   box(group, side * 6.25, 8.35, z, 1.33, 0.14, 0.16, 0x433942)
   box(group, side * 5.5, 8.35, z, 1, 0.2, 0.53, 0x39303b)
-  box(group, side * 5.5, 8.23, z, 0.88, 0.07, 0.49, 0xffcb75)
+  lamp(group, side * 5.5, 8.23, z, 0.88, 0.07, 0.49, 0xffcb75)
+  box(group, side * 5.5, 8.2, z + 0.3, 3, 2.2, 0, 0xffb65c, glow)
+  ground(group, side * 5.5, z, 12, 17, 0x8a5626, glow, 0.16)
 }
 
 const signalOffset = crosswalk + 3
@@ -311,7 +317,9 @@ function signal(group, side, lit) {
     const x = side * lane
     box(group, x, 5.42, z, 0.55, 1.44, 0.44, 0x241f26)
     for (let i = -1; i <= 1; i++) {
-      box(group, x, 5.42 + 0.44 * i, z + 0.24, 0.29, 0.3, 0.05, i + 1 === lit ? lampColors[lit] : 0x46322d)
+      const lens = [group, x, 5.42 + 0.44 * i, z + 0.24, 0.29, 0.3, 0.05]
+      if (i + 1 === lit) lamp(...lens, lampColors[lit])
+      else box(...lens, 0x46322d)
       box(group, x, 5.6 + 0.44 * i, z + 0.32, 0.4, 0.05, 0.28, 0x231d20)
     }
   }
@@ -474,7 +482,7 @@ function shoppingCenter(group, side, z, setback, tenants, maps, rand) {
     sign(group, maps.signs, 'SUE THEM!', x + side * 8, height - 4.21, z + 22.58, 8)
   } else sign(group, maps.signs, tenants[0], x + side * 8, height - 1.7, z + 22.58, 9)
   box(group, x - side * 0.9, 3.3, z, 2.2, 0.42, 45.2, trim)
-  box(group, x - side * 1.92, 3.13, z, 0.18, 0.08, 45, 0xffd592)
+  lamp(group, x - side * 1.92, 3.13, z, 0.18, 0.08, 45, 0xffd592)
   const raised = pick([-1, 0, 1, 2], rand)
   const windowOffset = Math.floor(rand() * maps.windows.length)
   for (const [i, tenant] of tenants.entries()) {
@@ -513,7 +521,7 @@ function gasStation(group, side, z, maps) {
   const x = side * 21
   box(group, x, 5.1, z, 14, 0.85, 18, 0xe3d5b7)
   box(group, x, 5.2, z, 14.1, 0.51, 18.1, 0xbd3024)
-  box(group, x, 4.9, z, 14.1, 0.1, 18.1, 0xffb521)
+  lamp(group, x, 4.9, z, 14.1, 0.1, 18.1, 0xffb521)
   for (const offset of [-5, 5]) {
     box(group, x, 2.4, z + offset, 0.6, 4.8, 0.6, 0xe6d8c3)
     box(group, x, 0.1, z + offset, 10, 0.2, 1.6, 0xaba098)
@@ -521,7 +529,7 @@ function gasStation(group, side, z, maps) {
       box(group, x + dx, 1.1, z + offset, 1.15, 2, 0.8, 0xcc3328)
       box(group, x + dx, 1.46, z + offset, 1.2, 0.95, 0.85, 0xe8dfc9)
       box(group, x + dx, 1.5, z + offset + 0.44, 0.86, 0.53, 0.03, 0x231e24)
-      box(group, x + dx, 4.64, z + offset, 1.6, 0.12, 1.3, 0xffefc5)
+      lamp(group, x + dx, 4.64, z + offset, 1.6, 0.12, 1.3, 0xffefc5)
     }
   }
   box(group, side * 36, 2.26, z, 10, 4.52, 19, 0xb88463)
@@ -646,7 +654,7 @@ function scenery(block, pair, ad, maps, parking, rand) {
     for (const offset of roadsideObstacles(side, block)) {
       if ((!hasBillboard || offset > -divider) && rand() < 0.3) {
         tree(group, side * 8.35, -offset, 6 + rand() * 3, maps.leaves, rand)
-      } else streetLight(group, side, -offset)
+      } else streetLight(group, side, -offset, maps.glow)
     }
     for (let i = 0; i < 11; i++) {
       tree(group, side * (46 + rand() * 10), -rand() * blockLength, 11 + rand() * 10, maps.leaves, rand)
@@ -662,6 +670,8 @@ function scenery(block, pair, ad, maps, parking, rand) {
 }
 
 export function streamStreet(scene, maps, rand = Math.random) {
+  const lampGlow = lampGlowMaterial(maps.glow)
+  materials.set(maps.glow, lampGlow)
   const road = roadBlock(maps.road)
   const lights = lampColors.map((color, lit) => {
     const group = new T.Group()
@@ -693,6 +703,7 @@ export function streamStreet(scene, maps, rand = Math.random) {
   let opening = []
   let firstAd = 0
   return (run) => {
+    lampGlow.visible = nightUniforms.night.value > 0
     const restart = run !== lastRun
     if (restart) {
       if (lastRun) firstAd = (firstAd + 1) % billboardAds.length

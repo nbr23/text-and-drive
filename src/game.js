@@ -42,6 +42,7 @@ import {
 } from './replay-format.js'
 import { dashboard, handReach, phone, windshield } from './cockpit.js'
 import { audioSystem } from './audio.js'
+import { nightfall } from './sunset.js'
 import { loadWardrobe } from './wardrobe.js'
 import { world } from './world.js'
 
@@ -55,6 +56,7 @@ const roadUnits = useMiles
 const distanceUnit = useMiles ? 'mi' : 'm'
 const driverVoiceCount = 2
 const impactAlertSeconds = 1.5
+const nightSteps = 40
 const endingDelay = { crash: 760, snake: 1400 }
 const headBlink = { interval: 140, count: 8 }
 const actionKeys = { KeyE: 'wipe', KeyQ: 'honk' }
@@ -301,21 +303,19 @@ async function game() {
     tease = (tease + 1 + Math.floor(Math.random() * (loadingLines.length - 1))) % loadingLines.length
     $('#status').textContent = loadingLines[tease]
   }, 1100)
-  const [dashImage, wheelHand, walls, phoneImage, billboards, wardrobe] = await Promise.all([
+  const [dashImage, wheelHand, walls, phoneImage, billboards, wardrobe, skyImage] = await Promise.all([
     load(dashURL),
     load(wheelHandURL),
     load(wallsURL),
     load(phoneURL),
     load(billboardsURL),
     loadWardrobe(load),
-    load(skyURL).then(() => {
-      $('#sky').style.backgroundImage = `url("${skyURL}")`
-    }),
+    load(skyURL),
     document.fonts.load('21px barlow-condensed'),
     document.fonts.load('40px silkscreen'),
     document.fonts.load('94px anton'),
   ]).finally(() => clearInterval(teaser))
-  const scene = world($('#world'), walls, billboards, wardrobe, $('#mirror canvas'))
+  const scene = world($('#world'), walls, billboards, wardrobe, $('#mirror canvas'), skyImage)
   const dash = dashboard($('#dash'), dashImage, wheelHand, roadUnits)
   const glass = windshield($('#glass'))
   const handset = phone($('#phone'), phoneImage)
@@ -337,6 +337,8 @@ async function game() {
   let playbackRate = 1
   let driverVoice
   let scores = loadScores()
+  let night = 0
+  let darkenings = []
   let shake = 0,
     caption = '',
     remarkUntil = 0,
@@ -490,6 +492,13 @@ async function game() {
       if (ate) audio.tone(720, 1330, 0.18, 0.17)
     },
   }
+  function darkenCockpit() {
+    const level = Math.round(nightfall(run.time) * nightSteps) / nightSteps
+    if (level !== night) darkenings = [handset.darken, ...dash.darkenings]
+    const count = level < night ? darkenings.length : 1
+    night = level
+    for (const darken of darkenings.splice(0, count)) darken(night)
+  }
   function render() {
     const rumble = mode === 'running' ? roadsideRumble(run) : 0
     const bounce = Math.sin(performance.now() * 0.092) * shake + Math.sin(run.time * 68) * rumble * 0.021
@@ -498,9 +507,9 @@ async function game() {
       glass.animate(run.time)
       audio.throttle(run, rumble)
     }
+    darkenCockpit()
     scene.draw(run, bounce)
-    dash(run, bounce)
-    $('#sky').style.transform = `translateX(${-run.steer * 5}%)`
+    dash.draw(run, bounce)
     const lunge = handReach(run, 'honk')
     const sway = Math.sin(run.time * 3) * 0.4 + bounce * 35
     $('#phone').style.transform =

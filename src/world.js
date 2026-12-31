@@ -2,11 +2,14 @@ import * as T from 'three'
 import { followerSpeed, forwardRange, maxTraffic, mirrorRange, playerHalfLength, tickLength, vehicleSizes } from './simulation.js'
 import { streets } from './street.js'
 import { crowdSize, pedestrians } from './pedestrians.js'
-import { sunlight } from './sunset.js'
+import { overlayLayer, skyBackdrop } from './sky.js'
+import { nightfall, nightUniforms, sunlight } from './sunset.js'
 import { vehicleFleet } from './vehicles.js'
 
 const alarmingOffset = 3.5
 const shadowRange = 90
+const day = { fog: 0xf1bb98, sun: 0xffb36a, sunStrength: 6, air: 0xffe8e0, floor: 0xa48ca0, airStrength: 3.15 }
+const night = { fog: 0x171a2e, sun: 0x8fa4d8, sunStrength: 0.35, air: 0x7f92c8, floor: 0x3c3a52, airStrength: 0.35 }
 
 function assignModels(models, actors) {
   for (const model of models) {
@@ -27,7 +30,7 @@ function secondsAway(run, person) {
 }
 
 function sceneRenderer(canvas) {
-  return new T.WebGLRenderer({ canvas, alpha: true, antialias: true, stencil: true })
+  return new T.WebGLRenderer({ canvas, antialias: true, stencil: true })
 }
 
 // The mirror has its own renderer because copying it out of the main WebGL canvas stalls Firefox for about 8 ms a frame.
@@ -42,6 +45,22 @@ function rearView(scene, canvas) {
       camera.rotation.set(-0.032, Math.PI - steer * 0.1, 0, 'YXZ')
       renderer.render(scene, camera)
     },
+  }
+}
+
+function lighting(scene) {
+  scene.fog = new T.FogExp2(day.fog, 0.009)
+  const sun = new T.DirectionalLight(day.sun, day.sunStrength)
+  sun.position.copy(sunlight)
+  const air = new T.HemisphereLight(day.air, day.floor, day.airStrength)
+  scene.add(sun, air)
+  const shades = [[scene.fog.color, 'fog'], [sun.color, 'sun'], [air.color, 'air'], [air.groundColor, 'floor']]
+    .map(([color, key]) => [color, new T.Color(day[key]), new T.Color(night[key])])
+  return (darkness) => {
+    nightUniforms.night.value = darkness
+    for (const [color, from, to] of shades) color.lerpColors(from, to, darkness)
+    sun.intensity = T.MathUtils.lerp(day.sunStrength, night.sunStrength, darkness)
+    air.intensity = T.MathUtils.lerp(day.airStrength, night.airStrength, darkness)
   }
 }
 
@@ -60,23 +79,22 @@ function tickBlend() {
   return { mark, blend }
 }
 
-export function world(canvas, walls, billboards, wardrobe, mirror) {
+export function world(canvas, walls, billboards, wardrobe, mirror, skyImage) {
   const renderer = sceneRenderer(canvas)
   const camera = new T.PerspectiveCamera(62, 1, 0.08, forwardRange)
   const scene = new T.Scene()
-  scene.fog = new T.FogExp2(0xf1bb98, 0.009)
-  const sun = new T.DirectionalLight(0xffb36a, 6)
-  sun.position.copy(sunlight)
-  scene.add(sun, new T.HemisphereLight(0xffe8e0, 0xa48ca0, 3.15))
+  const light = lighting(scene)
   const fleet = vehicleFleet()
   const rear = rearView(scene, mirror)
+  const sky = skyBackdrop(skyImage, rear.camera)
+  camera.layers.enable(overlayLayer)
   const follower = fleet.moving('sedan', true)
   const followerReach = playerHalfLength + vehicleSizes[follower.name].length / 2
   const cars = Array.from({ length: maxTraffic }, () => new T.Group())
   const positionStreet = streets(scene, walls, billboards, fleet)
   const people = pedestrians(crowdSize, Math.random, wardrobe)
   const { mark, blend } = tickBlend()
-  scene.add(follower, ...cars, ...people.map((p) => p.group))
+  scene.add(sky.group, follower, ...cars, ...people.map((p) => p.group))
   function resize() {
     const w = canvas.clientWidth,
       h = canvas.clientHeight
@@ -106,6 +124,9 @@ export function world(canvas, walls, billboards, wardrobe, mirror) {
         view.steer * 0.043 + shake * 0.1,
         'YXZ',
       )
+      light(nightfall(run.time))
+      nightUniforms.driver.value.copy(camera.position)
+      sky.update(view.steer)
       positionStreet(run)
       follower.rotation.y = Math.PI - Math.atan2(run.followerVx, followerSpeed)
       follower.position.set(player('followerX'), 0, player('rearGap') + followerReach - view.z)

@@ -64,9 +64,34 @@ export function handReach({ busy }, action) {
   return MathUtils.smoothstep(progress, 0, 0.3) * (1 - MathUtils.smoothstep(progress, 0.68, 1))
 }
 
-export function dashboard(canvas, image, hand, { speedUnit, speedFactor, speedMax, odometerDivisor }) {
-  canvas.width = image.width
-  canvas.height = image.height
+// Firefox sometimes falls to about 90 fps when a canvas is drawn into another one every frame, so keep the result as a bitmap.
+function shadedImage(image) {
+  const ctx = new OffscreenCanvas(image.width, image.height).getContext('2d')
+  const shaded = { source: image, darken }
+  let bitmap
+  function darken(night) {
+    bitmap?.close()
+    bitmap = null
+    if (night) {
+      ctx.globalAlpha = 1
+      ctx.globalCompositeOperation = 'copy'
+      ctx.drawImage(image, 0, 0)
+      ctx.globalAlpha = night
+      ctx.globalCompositeOperation = 'source-atop'
+      ctx.fillStyle = '#080a18b8'
+      ctx.fillRect(0, 0, image.width, image.height)
+      bitmap = ctx.canvas.transferToImageBitmap()
+    }
+    shaded.source = bitmap ?? image
+  }
+  return shaded
+}
+
+export function dashboard(canvas, dashImage, handImage, { speedUnit, speedFactor, speedMax, odometerDivisor }) {
+  canvas.width = dashImage.width
+  canvas.height = dashImage.height
+  const image = shadedImage(dashImage)
+  const hand = shadedImage(handImage)
   const ctx = canvas.getContext('2d')
   const wheel = new Path2D(wheelRim)
   const fingerRim = new Path2D(rimOverFinger)
@@ -79,7 +104,7 @@ export function dashboard(canvas, image, hand, { speedUnit, speedFactor, speedMa
     ctx.rotate(angle)
     ctx.translate(-center.x, -center.y)
     ctx.clip(area, 'evenodd')
-    ctx.drawImage(image, 0, 0)
+    ctx.drawImage(image.source, 0, 0)
     ctx.restore()
   }
 
@@ -89,15 +114,15 @@ export function dashboard(canvas, image, hand, { speedUnit, speedFactor, speedMa
     ctx.save()
     ctx.translate(stalkReach[0] * reach, height + stalkReach[1] * reach)
     ctx.scale(held.x / grip[0], (height - held.y) / (height - grip[1]))
-    ctx.drawImage(hand, 0, -height, width, height)
+    ctx.drawImage(hand.source, 0, -height, width, height)
     ctx.restore()
     if (reach < 0.25) drawWheel(angle, fingerRim)
   }
 
-  return (run, shake) => {
+  function draw(run, shake) {
     const angle = run.steer * 0.117
     ctx.clearRect(0, 0, canvas.width, canvas.height)
-    ctx.drawImage(image, 0, 0)
+    ctx.drawImage(image.source, 0, 0)
     dial(ctx, 766, 8, run.rpm / 1000, 0.25, 'x1000 r/min')
     const odometer = String(183726 + Math.floor(run.z / odometerDivisor))
     dial(ctx, 1019, speedMax, run.speed * speedFactor, 4, speedUnit, odometer)
@@ -105,6 +130,8 @@ export function dashboard(canvas, image, hand, { speedUnit, speedFactor, speedMa
     drawHand(angle, handReach(run, 'wipe'))
     canvas.style.transform = `translateY(${Math.abs(shake) * 14}%)`
   }
+
+  return { draw, darkenings: [image.darken, hand.darken] }
 }
 
 function keypad(phone) {
@@ -161,6 +188,11 @@ export function phone(canvas, image) {
   ctx.filter = 'saturate(0.82) brightness(0.9)'
   ctx.drawImage(image, 0, 0)
   ctx.filter = 'none'
+  const base = surface(canvas.width, canvas.height)
+  base.drawImage(canvas, 0, 0)
+  const darkness = ctx.createRadialGradient(461, 398, 200, 461, 398, 620)
+  darkness.addColorStop(0, '#1c2c10a0')
+  darkness.addColorStop(1, '#070916c4')
   const pad = keypad(canvas)
   const thumb = thumbSprite(canvas)
   const hover = new Vector2(520, 744)
@@ -169,7 +201,26 @@ export function phone(canvas, image) {
   const originalSpan = new Vector2(300, 60)
   const span = new Vector2()
   let tap
+  let night = 0
+  let shown = []
+  function dim() {
+    ctx.globalCompositeOperation = 'source-atop'
+    ctx.globalAlpha = night
+    ctx.fillStyle = darkness
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+  }
+  function darken(level) {
+    night = level
+    ctx.save()
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    ctx.drawImage(base.canvas, 0, 0)
+    dim()
+    ctx.restore()
+    drawThumb()
+    screen(...shown)
+  }
   function screen(snake, showHead = true) {
+    shown = [snake, showHead]
     ctx.save()
     ctx.translate(228, 171)
     ctx.scale(466 / 460, 455 / 448)
@@ -195,6 +246,8 @@ export function phone(canvas, image) {
     ctx.rotate(span.angle() - originalSpan.angle())
     ctx.drawImage(thumb, 0, 0, 161, 320, -110, -146, 161, 320)
     ctx.drawImage(thumb, 160, 0, 320, 320, 50, -146, 320 * reach, 320)
+    ctx.resetTransform()
+    dim()
     ctx.restore()
   }
   function reset() {
@@ -213,7 +266,7 @@ export function phone(canvas, image) {
     drawThumb()
   }
   drawThumb()
-  return { screen, press, animate, reset }
+  return { screen, press, animate, reset, darken }
 }
 
 function drawScreen(ctx, snake, showHead) {
@@ -293,12 +346,6 @@ export function windshield(canvas) {
   }
   function paint() {
     ctx.clearRect(0, 0, 1600, 900)
-    const glow = ctx.createRadialGradient(806, 286, 1, 806, 286, 300)
-    glow.addColorStop(0, '#ffe89c61')
-    glow.addColorStop(0.4, '#ff9b3914')
-    glow.addColorStop(1, '#ff913000')
-    ctx.fillStyle = glow
-    ctx.fillRect(0, 0, 1600, 900)
   }
   function blood(x, y, scale, time) {
     autoWipeAt = time + autoWipeDelay
