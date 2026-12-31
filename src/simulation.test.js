@@ -201,15 +201,62 @@ test('one right lane stays clear until the first minute ends or the player finis
   }
 })
 
-test('new cars leave a gap beside traffic in the other right lane, but not beside oncoming cars', () => {
-  for (const [x, velocity, spawnZ] of [[lanes[2], 8, 200], [lanes[1], -12, 130]]) {
+test('new cars leave a gap beside the other right lane that shrinks late in a run, but ignore oncoming cars', () => {
+  for (const [time, x, velocity, spawnZ] of [
+    [90, lanes[2], 8, 210], [190, lanes[2], 8, 200], [400, lanes[2], 8, 190], [90, lanes[1], -12, 130],
+  ]) {
     const run = emptyRoad(() => 0)
-    run.time = 90
+    run.time = time
     run.trafficPlan = run.trafficPlan.filter((lane) => lane.x === lanes[3])
     run.traffic.push({ x, z: 140, velocity, model: 'sedan' })
     drive(run, tickLength, ['Space'])
     assert.equal(run.traffic.length, 2)
     assert.ok(Math.abs(run.traffic[1].z - spawnZ) < 0.5)
+  }
+})
+
+test('cars in the same lane cruise at different speeds', () => {
+  const run = emptyRoad(randomSource(1))
+  run.time = 90
+  run.trafficPlan = [run.trafficPlan[0]]
+  const cars = new Set()
+  assert.equal(drive(run, 20, [], () => run.traffic.forEach((car) => cars.add(car))), undefined)
+  const speeds = [...cars].map((car) => -car.velocity)
+  assert.ok(speeds.length >= 3)
+  assert.equal(new Set(speeds).size, speeds.length)
+  assert.ok(speeds.every((speed) => speed >= 9 * 0.8 && speed <= 9 * 1.2))
+})
+
+test('a car can brake to a stop for no reason, pull away and later speed up', () => {
+  const run = emptyRoad(() => 0)
+  const rolls = [0, 0, 0, 0.99]
+  run.random.traffic = () => rolls.shift() ?? 0
+  run.trafficPlan = []
+  const car = { model: 'sedan', x: lanes[0], z: 200, velocity: -9, pace: 1, nextPaceChange: 1 }
+  run.traffic.push(car)
+  drive(run, 0.9)
+  assert.equal(car.speed, 9)
+  drive(run, 0.5)
+  assert.ok(car.speed > 5 && car.speed < 9)
+  assert.equal(car.braking, true)
+  drive(run, 1.5)
+  assert.equal(car.speed, 0)
+  assert.equal(car.braking, true)
+  drive(run, 1.5)
+  assert.ok(car.speed > 0)
+  assert.equal(car.braking, false)
+  assert.equal(drive(run, 6), undefined)
+  assert.ok(car.speed > 9 * 1.3)
+})
+
+test('a car never slows on a whim beside another car heading the same way', () => {
+  for (const [x, velocity, slows] of [[lanes[3], 11, false], [lanes[1], -12, true]]) {
+    const run = emptyRoad(() => 0)
+    run.trafficPlan = []
+    const car = { model: 'sedan', x: lanes[2], z: 100, velocity: 8, pace: 1, nextPaceChange: 0 }
+    run.traffic.push(car, { model: 'sedan', x, z: 120, velocity })
+    drive(run, 1, ['Space'])
+    assert.equal(car.speed < 8, slows)
   }
 })
 
@@ -242,7 +289,7 @@ function weave(run, driver) {
   return { steer, brake, gas: false }
 }
 
-test('long runs are rarely stuck behind both right lanes while traffic keeps getting denser', () => {
+test('long runs get denser and harder to pass without often being stuck behind both right lanes', () => {
   const windows = Array.from({ length: 8 }, () => ({ ticks: 0, stuck: 0, distance: 0, carsAhead: 0 }))
   for (let seed = 1; seed <= 40; seed++) {
     const run = newRun({ seed, debug: true })
@@ -260,9 +307,10 @@ test('long runs are rarely stuck behind both right lanes while traffic keeps get
   const late = windows.slice(3)
   for (const { ticks, stuck, distance } of late) {
     assert.ok(ticks > 0.9 * 40 * 30 / tickLength)
-    assert.ok(stuck / ticks < 0.12)
-    assert.ok(distance / ticks / tickLength > 33)
+    assert.ok(stuck / ticks < 0.18)
+    assert.ok(distance / ticks / tickLength > 31)
   }
+  assert.ok(late.at(-1).stuck / late.at(-1).ticks > 1.5 * late[0].stuck / late[0].ticks)
   const [opening, second, third] = windows.map(({ ticks, carsAhead }) => carsAhead / ticks)
   assert.ok(opening < second && second < third)
   for (const { ticks, carsAhead } of late) assert.ok(carsAhead / ticks > third)

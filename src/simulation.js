@@ -23,9 +23,15 @@ const gearRatios = [470, 278, 200, 125]
 export const lanes = [-5.55, -1.85, 1.85, 5.55]
 const maxTrafficAhead = 12
 const trafficGap = 45
-const passingGap = 60
+const passingGap = { start: 90, widest: 70, narrowest: 50, shrink: 0.1 }
 const trafficAcceleration = 4
 const trafficBraking = 6
+const cruiseVariation = 0.2
+const paceChanges = [
+  { chance: 0.45, pace: 0, duration: 3 },
+  { chance: 0.25, pace: 0.5, duration: 3 },
+  { chance: 0.3, pace: 1.4, duration: 4 },
+]
 const stoppedSpeed = 0.1
 const pedestrianClearance = 0.55
 const crosswalkHalfWidth = 7.7
@@ -158,7 +164,7 @@ export function stepSnake(snake, random) {
   return true
 }
 
-export function newRun({ debug = false, seed = freshSeed(), random, sideGap = passingGap } = {}) {
+export function newRun({ debug = false, seed = freshSeed(), random, steadyTraffic = false } = {}) {
   const streams = random ? { traffic: random, pedestrians: random, food: random } : randomStreams(seed)
   const followingDistance = followerSpeed * (6 + streams.traffic() * 2)
   const run = {
@@ -182,7 +188,7 @@ export function newRun({ debug = false, seed = freshSeed(), random, sideGap = pa
     kills: 0,
     snake: debug ? null : newSnake(),
     traffic: [],
-    sideGap,
+    steadyTraffic,
     lastTrafficSpawn: -Infinity,
     vehiclePool: [],
     pedestrians: [],
@@ -234,10 +240,48 @@ function crossingDistance(pedestrians, x, z, velocity, { width, length }) {
   return Math.max(0, distance)
 }
 
+function sideGap({ steadyTraffic, time }) {
+  if (steadyTraffic) return 0
+  const { start, widest, narrowest, shrink } = passingGap
+  return Math.max(narrowest, widest - Math.max(0, time - start) * shrink)
+}
+
+function driverHabits(run, { velocity }) {
+  if (run.steadyTraffic) return { velocity }
+  const random = run.random.traffic
+  return {
+    velocity: velocity * (1 + (random() * 2 - 1) * cruiseVariation),
+    pace: 1,
+    nextPaceChange: run.time + random() * 5,
+  }
+}
+
+function hasCarAlongside(run, car) {
+  return run.traffic.some((other) =>
+    other.x !== car.x && other.velocity * car.velocity > 0 && Math.abs(other.z - car.z) < passingGap.narrowest)
+}
+
+function updatePace(run, car) {
+  if (!(run.time >= car.nextPaceChange)) return
+  const random = run.random.traffic
+  if (car.pace !== 1) {
+    car.pace = 1
+    car.nextPaceChange = run.time + 4 + random() * 8
+    return
+  }
+  let roll = random()
+  const change = paceChanges.find(({ chance }) => (roll -= chance) < 0) ?? paceChanges.at(-1)
+  const blocksRoad = change.pace < 1 && hasCarAlongside(run, car)
+  car.pace = blocksRoad ? 1 : change.pace
+  car.nextPaceChange = run.time + change.duration * (1 + random())
+}
+
 function advanceTraffic(run, car, size, dt) {
   const direction = Math.sign(car.velocity)
-  const cruise = Math.abs(car.velocity)
-  let distance = crossingDistance(run.pedestrians, car.x, car.z, car.velocity, size)
+  const cruise = Math.abs(car.velocity) * (car.pace ?? 1)
+  const previousSpeed = car.speed ?? cruise
+  const velocity = direction * Math.max(cruise, previousSpeed)
+  let distance = crossingDistance(run.pedestrians, car.x, car.z, velocity, size)
   for (const other of run.traffic) {
     if (other.x !== car.x || direction * (other.z - car.z) <= 0) continue
     const gap = direction * (other.z - car.z) - (size.length + vehicleSizes[other.model ?? 'sedan'].length) / 2
@@ -245,8 +289,8 @@ function advanceTraffic(run, car, size, dt) {
   }
   distance = Math.max(0, distance)
   const speedLimit = Math.sqrt(2 * trafficBraking * distance)
-  const previousSpeed = car.speed ?? cruise
-  car.speed = Math.min(cruise, previousSpeed + trafficAcceleration * dt, speedLimit)
+  const pacedSpeed = Math.max(cruise, previousSpeed - trafficBraking * dt)
+  car.speed = Math.min(pacedSpeed, previousSpeed + trafficAcceleration * dt, speedLimit)
   car.braking = car.speed < previousSpeed || car.speed < stoppedSpeed
   const playerGap = run.z - car.z - playerHalfLength - size.length / 2
   if (direction > 0 && playerGap >= 0) distance = Math.min(distance, Math.max(0, playerGap - 2))
@@ -270,7 +314,7 @@ function spawnTraffic(run, dt) {
     const obstacles = []
     for (const car of run.traffic) {
       if (car.x === lane.x) obstacles.push({ z: car.z, gap: trafficGap })
-      else if (car.velocity > 0 && lane.velocity > 0) obstacles.push({ z: car.z, gap: run.sideGap })
+      else if (car.velocity > 0 && lane.velocity > 0) obstacles.push({ z: car.z, gap: sideGap(run) })
     }
     for (const person of run.pedestrians) {
       if (!person.hit) obstacles.push({ z: person.z, gap: spawnClearance })
@@ -280,7 +324,7 @@ function spawnTraffic(run, dt) {
     }
     if (z + lane.velocity * dt > run.z + forwardRange) continue
     lane.next = run.time + (lane.velocity < 0 ? 4 : 7) + run.random.traffic() * 2
-    run.traffic.push({ x: lane.x, z, velocity: lane.velocity, model: nextVehicle(run.vehiclePool, run.random.traffic) })
+    run.traffic.push({ x: lane.x, z, model: nextVehicle(run.vehiclePool, run.random.traffic), ...driverHabits(run, lane) })
     run.lastTrafficSpawn = run.time
     if (stage.interval) {
       run.trafficPlan.splice(index, 1)
@@ -295,6 +339,7 @@ function updateTraffic(run, dt, events) {
   for (let i = run.traffic.length - 1; i >= 0; i--) {
     const car = run.traffic[i]
     const size = vehicleSizes[car.model ?? 'sedan']
+    updatePace(run, car)
     advanceTraffic(run, car, size, dt)
     const { width, length } = size
     const clearance = width / 2 + playerHalfWidth
