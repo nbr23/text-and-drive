@@ -29,7 +29,7 @@ import recklessWalkingFemale from '../assets/remarks/female/reckless-walking.wav
 import potholeFemale from '../assets/remarks/female/pothole.wav'
 import leaveADentFemale from '../assets/remarks/female/leave-a-dent.wav'
 import notPayingFemale from '../assets/remarks/female/not-paying.wav'
-import { advance, directions, isHandBusy, rankScores } from './simulation.js'
+import { advance, directions, isHandBusy, rankScores, roadsideRumble } from './simulation.js'
 import { recordRun, replayRun } from './replay.js'
 import {
   decodeReplay, decodeReplayLink, encodeReplay, maxPseudoLength, maxReplayBytes, replayLink,
@@ -438,10 +438,12 @@ async function game() {
     },
   }
   function render() {
-    const bounce = Math.sin(performance.now() * 0.092) * shake
+    const rumble = mode === 'running' ? roadsideRumble(run) : 0
+    const bounce = Math.sin(performance.now() * 0.092) * shake + Math.sin(run.time * 68) * rumble * 0.021
     if (mode === 'running') {
       if (glass.isWipeDue(run.time)) runWipers()
       glass.animate(run.time)
+      audio.throttle(run, rumble)
     }
     scene.draw(run, bounce)
     dash(run, bounce)
@@ -476,10 +478,7 @@ async function game() {
         return session.step(events)
       })
       if (reason) finish(reason)
-      if (mode === 'running') {
-        handset.animate(elapsed)
-        audio.throttle(run)
-      }
+      if (mode === 'running') handset.animate(elapsed)
     }
     if (mode === 'running' || mode === 'impact') {
       shake *= Math.exp(-delta * 6)

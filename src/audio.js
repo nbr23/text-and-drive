@@ -27,6 +27,17 @@ function engineBuffer(context, noise) {
   return buffer
 }
 
+function rumbleBuffer(context, noise) {
+  const buffer = context.createBuffer(1, Math.round(context.sampleRate / 10), context.sampleRate)
+  const samples = buffer.getChannelData(0)
+  for (let i = 0; i < samples.length; i++) {
+    const t = i / context.sampleRate
+    const pulse = Math.sin(2 * Math.PI * 90 * t) + 0.6 * noise[i]
+    samples[i] = pulse * Math.exp(-42 * t) * Math.min(1, t * 500)
+  }
+  return buffer
+}
+
 async function loadClip(clip) {
   try {
     if (typeof clip !== 'string') return clip.slice().buffer
@@ -39,7 +50,7 @@ async function loadClip(clip) {
 }
 
 export function audioSystem(remarkClips, hornClip) {
-  let context, master, noise, engine, road, tires, voice, horn
+  let context, master, noise, engine, road, rumble, tires, voice, horn
   const hornData = loadClip(hornClip)
   const clips = remarkClips.map(loadClip)
   const remarks = []
@@ -103,6 +114,9 @@ export function audioSystem(remarkClips, hornClip) {
       tires = tireScreech(road.source)
       road.source.loop = true
       road.source.start()
+      rumble = filteredSource(rumbleBuffer(context, samples), 380)
+      rumble.source.loop = true
+      rumble.source.start()
       horn = decode(hornData)
       clips.forEach(async (clip, index) => {
         remarks[index] = await decode(clip)
@@ -122,9 +136,10 @@ export function audioSystem(remarkClips, hornClip) {
     for (const band of tires.bands) band.frequency.setTargetAtTime(pitch * band.ratio, now, 0.025)
   }
 
-  function throttle(run) {
+  function throttle(run, strength = 0) {
     if (!context) return
     const now = context.currentTime
+    rumble.gain.setTargetAtTime(strength * 0.48, now, 0.025)
     if (!run) {
       engine.gain.setTargetAtTime(0, now, 0.025)
       road.gain.setTargetAtTime(0, now, 0.025)
@@ -136,6 +151,7 @@ export function audioSystem(remarkClips, hornClip) {
     engine.cutoff.setTargetAtTime(320 + rpm * 0.08 + engineLoad * 850, now, 0.05)
     engine.gain.setTargetAtTime(0.32 + engineLoad * 0.32, now, 0.04)
     road.gain.setTargetAtTime(speed * 0.009, now, 0.1)
+    rumble.source.playbackRate.setTargetAtTime(0.55 + speed * 0.022, now, 0.04)
     updateTires(run, now)
   }
 

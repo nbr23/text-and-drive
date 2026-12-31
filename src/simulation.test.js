@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   newSnake, newRun, advance, drivingInput, update, turn, stepSnake, directions, lanes, blockLength, crosswalk,
-  guardrailX, forwardRange, mirrorRange, randomSource, rankScores, tickLength, vehicleSizes,
+  guardrailX, roadsideRumble, forwardRange, mirrorRange, randomSource, rankScores, tickLength, vehicleSizes,
   flooredTopSpeed, handActions, startAction, turnSnake, playerHalfLength, snakeInterval,
 } from './simulation.js'
 
@@ -752,6 +752,24 @@ test('grazing a tree is survivable but driving into a tree is fatal', () => {
   run.x = 8.35
   run.z = 360
   assert.equal(drive(run, 0.2), 'crash')
+})
+
+test('rumble warns on either side before damage and clears on recovery or stopping', () => {
+  for (const side of [-1, 1]) {
+    const run = movingCar()
+    run.x = side * lanes.at(-1)
+    assert.equal(roadsideRumble(run), 0)
+    drive(run, 0.17, [side > 0 ? 'KeyD' : 'KeyA'])
+    const warning = roadsideRumble(run)
+    assert.ok(warning > 0 && warning < 1)
+    assert.ok(Math.abs(run.x) < 7)
+    assert.equal(run.health, 100)
+    drive(run, 0.08, [side > 0 ? 'KeyD' : 'KeyA'])
+    assert.equal(roadsideRumble(run), 1)
+    assert.equal(roadsideRumble({ x: run.x, speed: 0 }), 0)
+    drive(run, 0.4, [side > 0 ? 'KeyA' : 'KeyD'])
+    assert.equal(roadsideRumble(run), 0)
+  }
 })
 
 test('the car crosses the sidewalk and takes damage once per guardrail contact', () => {

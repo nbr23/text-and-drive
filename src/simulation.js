@@ -439,6 +439,12 @@ export function roadsideObstacles(side, block) {
   return side > 0 && block % signalInterval === 0 ? unsignaledObstacles : obstacles
 }
 
+export function roadsideRumble({ x, speed }) {
+  const drift = Math.abs(x) - lanes.at(-1)
+  const strength = Math.min(1, Math.max(0, (drift - 0.6) / 0.6))
+  return strength * Math.min(1, speed / 12)
+}
+
 function hitsRoadside(run, events) {
   const x = Math.abs(run.x)
   if (x < 7) {
