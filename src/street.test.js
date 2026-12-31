@@ -21,6 +21,7 @@ function street() {
     windows: Array.from({ length: 3 }, () => new T.Texture()),
     liquor: new T.Texture(),
     signs: new T.Texture(),
+    glow: new T.Texture(),
     fleet: {
       parked(rand, oversized) {
         const car = new T.Group()

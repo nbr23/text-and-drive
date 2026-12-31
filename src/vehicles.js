@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { vehicleSizes } from './simulation.js'
-import { batch, box, surface } from './street.js'
+import { batch, box, glowTexture, surface } from './street.js'
 import { shadowMaterial } from './sunset.js'
 
 const glass = 0x292635
@@ -512,18 +512,6 @@ export function vehicleBody(style, paint, label) {
   return batch(group)
 }
 
-function headlightTexture() {
-  const ctx = surface(128, 128)
-  const halo = ctx.createRadialGradient(64, 64, 0, 64, 64, 64)
-  halo.addColorStop(0, '#ffffffff')
-  halo.addColorStop(0.18, '#ffffff94')
-  halo.addColorStop(0.37, '#ffffff39')
-  halo.addColorStop(1, '#ffffff00')
-  ctx.fillStyle = halo
-  ctx.fillRect(0, 0, 128, 128)
-  return new T.CanvasTexture(ctx.canvas)
-}
-
 function lamps(glow, color, options) {
   return new T.SpriteMaterial({
     map: glow,
@@ -562,11 +550,11 @@ export function vehicleFleet() {
     }
   }
   const driverModel = driver()
-  const glow = headlightTexture()
+  const glow = glowTexture()
   const headlight = lamps(glow, 0xffce78)
   const taillight = lamps(glow, 0xff1905)
   const brakeHalo = lamps(glow, 0xff1408, { blending: T.NormalBlending, fog: false })
-  const brakeCore = lamps(glow, 0xff5038, { fog: false })
+  const brakeCore = lamps(glow, 0xffa078, { fog: false })
   function addLights(group, material, [x, y, z], width, height) {
     for (const side of sides) {
       const light = new T.Sprite(material)
@@ -596,8 +584,8 @@ export function vehicleFleet() {
       const brakeLights = new T.Group()
       brakeLights.name = 'brakeLights'
       brakeLights.visible = false
-      addLights(brakeLights, brakeHalo, [brakeX, brakeY, brakeZ - 0.1], 2.1, 1.5)
-      addLights(brakeLights, brakeCore, [brakeX, brakeY, brakeZ - 0.12], 0.8, 0.6)
+      addLights(brakeLights, brakeHalo, [brakeX, brakeY, brakeZ - 0.1], 2.5, 1.8)
+      addLights(brakeLights, brakeCore, [brakeX, brakeY, brakeZ - 0.12], 1.4, 1)
       body.add(brakeLights)
       return body
     },

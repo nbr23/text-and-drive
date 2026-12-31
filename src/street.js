@@ -13,6 +13,18 @@ export function surface(width, height) {
   return canvas.getContext('2d')
 }
 
+export function glowTexture() {
+  const ctx = surface(128, 128)
+  const halo = ctx.createRadialGradient(64, 64, 0, 64, 64, 64)
+  halo.addColorStop(0, '#ffffffff')
+  halo.addColorStop(0.18, '#ffffff94')
+  halo.addColorStop(0.37, '#ffffff39')
+  halo.addColorStop(1, '#ffffff00')
+  ctx.fillStyle = halo
+  ctx.fillRect(0, 0, 128, 128)
+  return new T.CanvasTexture(ctx.canvas)
+}
+
 function texture(source) {
   const map = new T.CanvasTexture(source.canvas)
   map.colorSpace = T.SRGBColorSpace
@@ -209,6 +221,7 @@ function wallTextures(image) {
 
 const cube = new T.BoxGeometry()
 const flat = new T.PlaneGeometry()
+const disc = new T.CircleGeometry(1, 20)
 const materials = new Map()
 
 export function box(group, x, y, z, w, h, d, color, map, rotation = 0) {
@@ -277,6 +290,8 @@ function streetLight(group, side, z) {
 
 const signalOffset = crosswalk + 3
 const lampColors = [0x27ff92, 0xffa21c, 0xff3420]
+const lensColors = [0x9dffd0, 0xffd860, 0xff5a40]
+const signalLanes = [1.85, 5.55]
 const changingShare = 0.25
 const orangeSeconds = 2.6
 const redSeconds = 1.3
@@ -292,12 +307,28 @@ function signal(group, side, lit) {
   const z = -signalOffset
   box(group, side * 8.5, 3.05, z, 0.19, 6.1, 0.19, 0x34303a)
   box(group, side * 5, 6, z, 7, 0.14, 0.14, 0x40373b)
-  for (const lane of [1.85, 5.55]) {
+  for (const lane of signalLanes) {
     const x = side * lane
     box(group, x, 5.42, z, 0.55, 1.44, 0.44, 0x241f26)
     for (let i = -1; i <= 1; i++) {
       box(group, x, 5.42 + 0.44 * i, z + 0.24, 0.29, 0.3, 0.05, i + 1 === lit ? lampColors[lit] : 0x46322d)
       box(group, x, 5.6 + 0.44 * i, z + 0.32, 0.4, 0.05, 0.28, 0x231d20)
+    }
+  }
+}
+
+function signalGlow(group, side, lit, glow) {
+  const layers = [
+    [disc, 0.17, 0.34, { color: lensColors[lit] }],
+    [flat, 2.4, 0.3, { color: lampColors[lit], map: glow, transparent: true, depthWrite: false }],
+  ]
+  for (const [geometry, size, depth, options] of layers) {
+    const material = new T.MeshBasicMaterial({ ...options, fog: false })
+    for (const lane of signalLanes) {
+      const light = new T.Mesh(geometry, material)
+      light.position.set(side * lane, 5.42 + 0.44 * (lit - 1), depth - signalOffset)
+      light.scale.set(size, size, 1)
+      group.add(light)
     }
   }
 }
@@ -635,7 +666,9 @@ export function streamStreet(scene, maps, rand = Math.random) {
   const lights = lampColors.map((color, lit) => {
     const group = new T.Group()
     signal(group, 1, lit)
-    return batch(group)
+    batch(group)
+    signalGlow(group, 1, lit, maps.glow)
+    return group
   })
   const sections = Array.from({ length: sectionCount }, () => {
     const group = road.clone()
@@ -698,6 +731,7 @@ export function streets(scene, image, billboards, fleet) {
     road: roadTexture(rand),
     leaves: treeTexture(rand),
     signs: signTexture(billboards),
+    glow: glowTexture(),
     fleet,
     ...wallTextures(image),
   })
