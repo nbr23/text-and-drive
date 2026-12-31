@@ -64,7 +64,7 @@ test('a serialized run reproduces a Snake loss with steering, braking and two tu
 })
 
 test('steering from tick zero reproduces a fatal crash', async () => {
-  const live = recordRun(new Set(['KeyA']), { seed: 0 })
+  const live = recordRun(new Set(['KeyA']), { seed: 1 })
   const { result } = finish(live, tickLength)
   assert.equal(result.ending, 'crash')
   assert.deepEqual(finish(replayRun(await share(live.recording)), 1 / 60).result, result)

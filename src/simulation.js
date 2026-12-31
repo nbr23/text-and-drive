@@ -22,9 +22,11 @@ const coastingDrag = 4
 const gearRatios = [470, 278, 200, 125]
 const snakePace = { slowest: 0.36, fastest: 0.18, ramp: 20, secondsPerPoint: 15 }
 export const lanes = [-5.55, -1.85, 1.85, 5.55]
-const maxTrafficAhead = 12
+const maxTrafficAhead = 24
+const fleetSize = 12
 const trafficGap = 45
-const passingGap = { start: 90, widest: 70, narrowest: 50, shrink: 0.1 }
+const passingGap = 70
+const rushHour = { peak: 240, sameWay: 1.6, oncoming: 4 }
 const trafficAcceleration = 4
 const trafficBraking = 6
 const cruiseVariation = 0.2
@@ -40,7 +42,7 @@ const crossingOffset = 0.7
 const crossingStopGap = 1.5
 const maxPedestriansAhead = 10
 export const blocksBehind = Math.ceil(mirrorRange / blockLength)
-export const maxTraffic = maxTrafficAhead + blocksBehind * lanes.length
+export const maxTraffic = maxTrafficAhead + blocksBehind * lanes.length * 2
 export const maxPedestrians = maxPedestriansAhead + (blocksBehind + 1) * 2
 export const vehicleSizes = {
   sedan: { width: 1.84, length: 4.4 },
@@ -55,18 +57,23 @@ export const vehicleSizes = {
 const spawnClearance = Math.max(...Object.values(vehicleSizes).map((size) => size.length)) / 2 + crossingStopGap
 const followerReach = playerHalfLength + vehicleSizes.sedan.length / 2
 const trafficStages = [
-  { start: 4, limit: 2, interval: 3 },
-  { start: 50, limit: 3, interval: 2 },
-  { start: 70, limit: 4, interval: 1 },
+  { start: 4, limit: 4, interval: 2 },
+  { start: 30, limit: 5, interval: 1.5 },
+  { start: 60, limit: 8, interval: 1 },
   { start: 90, limit: maxTrafficAhead, interval: 0 },
 ]
 const trafficPlan = [
   { x: lanes[0], start: trafficStages[0].start, velocity: -9 },
   { x: lanes[2], start: 8, velocity: 8 },
-  { x: lanes[1], start: 31, velocity: -12 },
+  { x: lanes[1], start: 6, velocity: -12 },
   { x: lanes[3], start: 14, velocity: 11, openingVelocity: 8 },
 ]
 const openingEnd = 60
+const openingTraffic = [
+  { x: lanes[3], z: 24 },
+  { x: lanes[0], z: 34 },
+  { x: lanes[1], z: 110 },
+]
 export const handActions = {
   wipe: { hand: 'wheel', ticks: Math.round(0.8 / tickLength) },
   honk: { hand: 'phone', ticks: Math.round(0.6 / tickLength) },
@@ -201,6 +208,9 @@ export function newRun({ debug = false, seed = freshSeed(), random } = {}) {
     followerVx: 0,
     honked: false,
   }
+  for (const { x, z } of openingTraffic) {
+    addCar(run, run.trafficPlan.find((lane) => lane.x === x), z + streams.traffic() * 10)
+  }
   for (let z = crosswalk; z - crossingOffset < forwardRange; z += blockLength) addCrossing(run, z)
   return run
 }
@@ -216,7 +226,7 @@ function takeDamage(run, events, car) {
 function nextVehicle(pool, random) {
   if (!pool.length) {
     pool.push('pickup', 'crewCab', 'boxTruck', 'semi', 'cityBus', 'schoolBus')
-    while (pool.length < maxTrafficAhead) pool.push('sedan')
+    while (pool.length < fleetSize) pool.push('sedan')
     if (random() < 0.2) pool[pool.length - 1] = 'convertible'
   }
   return pool.splice(Math.floor(random() * pool.length), 1)[0]
@@ -240,9 +250,11 @@ function crossingDistance(pedestrians, x, z, velocity, { width, length }) {
   return Math.max(0, distance)
 }
 
-function sideGap({ time }) {
-  const { start, widest, narrowest, shrink } = passingGap
-  return Math.max(narrowest, widest - Math.max(0, time - start) * shrink)
+function spawnDelay(run, lane) {
+  const { peak, sameWay, oncoming } = rushHour
+  const progress = Math.min(1, run.time / peak)
+  const [shortest, peakRate] = lane.velocity < 0 ? [4, oncoming] : [7, sameWay]
+  return (shortest + run.random.traffic() * 2) / (1 + (peakRate - 1) * progress)
 }
 
 function driverHabits(run, lane) {
@@ -255,9 +267,13 @@ function driverHabits(run, lane) {
   }
 }
 
+function addCar(run, lane, z) {
+  run.traffic.push({ x: lane.x, z, model: nextVehicle(run.vehiclePool, run.random.traffic), ...driverHabits(run, lane) })
+}
+
 function hasCarAlongside(run, car) {
   return run.traffic.some((other) =>
-    other.x !== car.x && other.velocity * car.velocity > 0 && Math.abs(other.z - car.z) < passingGap.narrowest)
+    other.x !== car.x && other.velocity * car.velocity > 0 && Math.abs(other.z - car.z) < passingGap)
 }
 
 function updatePace(run, car) {
@@ -313,7 +329,7 @@ function spawnTraffic(run, dt) {
     const obstacles = []
     for (const car of run.traffic) {
       if (car.x === lane.x) obstacles.push({ z: car.z, gap: trafficGap })
-      else if (car.velocity > 0 && lane.velocity > 0) obstacles.push({ z: car.z, gap: sideGap(run) })
+      else if (car.velocity > 0 && lane.velocity > 0) obstacles.push({ z: car.z, gap: passingGap })
     }
     for (const person of run.pedestrians) {
       if (!person.hit) obstacles.push({ z: person.z, gap: spawnClearance })
@@ -322,8 +338,8 @@ function spawnTraffic(run, dt) {
       if (Math.abs(obstacle.z - z) < obstacle.gap) z = obstacle.z + obstacle.gap
     }
     if (z + lane.velocity * dt > run.z + forwardRange) continue
-    lane.next = run.time + (lane.velocity < 0 ? 4 : 7) + run.random.traffic() * 2
-    run.traffic.push({ x: lane.x, z, model: nextVehicle(run.vehiclePool, run.random.traffic), ...driverHabits(run, lane) })
+    lane.next = run.time + spawnDelay(run, lane)
+    addCar(run, lane, z)
     run.lastTrafficSpawn = run.time
     if (stage.interval) {
       run.trafficPlan.splice(index, 1)

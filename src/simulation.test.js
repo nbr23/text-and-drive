@@ -8,6 +8,7 @@ import {
 
 function emptyRoad(random) {
   const run = newRun({ debug: true, random })
+  run.traffic = []
   run.pedestrians = []
   run.nextCrossing = Infinity
   return run
@@ -81,7 +82,7 @@ test('pedestrians walking in either direction can start in any lane', () => {
 })
 
 test('one pedestrian can wait at the curb while the other is already crossing', () => {
-  const run = newRun({ random: randomSource(2) })
+  const run = newRun({ random: randomSource(14) })
   const [waiting, walking] = run.pedestrians
   const curb = waiting.x
   const start = walking.x
@@ -114,11 +115,23 @@ test('pedestrians spawn clear of a truck straddling the camera limit', () => {
   assert.ok(run.pedestrians.every((p) => Math.abs(p.z - z) < 1 && Math.abs(p.x - truck.x) > vehicleSizes.semi.width / 2))
 })
 
-test('Snake can still end a run before traffic arrives', () => {
+test('cars are already on the road before the first frame, clear of the player and the crosswalks', () => {
+  for (let seed = 1; seed <= 40; seed++) {
+    const run = newRun({ seed })
+    assert.deepEqual(run.traffic.map((car) => car.x), [lanes[3], lanes[0], lanes[1]])
+    assert.ok(run.traffic.filter((car) => car.z < 50).length >= 2)
+    for (const { z, model } of run.traffic) {
+      const reach = vehicleSizes[model].length / 2
+      assert.ok(z - reach > playerHalfLength)
+      assert.ok(run.pedestrians.every((person) => Math.abs(person.z - z) > reach + 1))
+    }
+  }
+})
+
+test('Snake can still end a run in the opening seconds', () => {
   const run = newRun({ random: () => 0.9 })
   assert.equal(drive(run, 6), 'snake')
   assert.equal(run.snake.score, 1)
-  assert.equal(run.traffic.length, 0)
 })
 
 test('debug runs keep driving without Snake ticks or losses', () => {
@@ -129,15 +142,14 @@ test('debug runs keep driving without Snake ticks or losses', () => {
 })
 
 test('pedestrians already mid-crossing count once per hit in the right lane', () => {
-  const run = newRun({ random: randomSource(88) })
+  const run = newRun({ random: randomSource(5) })
+  run.traffic = []
   run.x = lanes[3]
   assert.equal(play(run, 2.5), undefined)
   assert.equal(run.kills, 1)
   assert.equal(play(run, 5), undefined)
   assert.equal(run.kills, 2)
   assert.equal(run.snake.score, 2)
-  assert.equal(run.traffic.length, 1)
-  assert.equal(run.traffic[0].x, lanes[0])
 })
 
 test('the first slower car leaves room to pass on the right', () => {
@@ -169,7 +181,7 @@ test('slow opening traffic keeps either right lane from staying clear, but swapp
   for (let seed = 1; seed <= 40; seed++) {
     const run = newRun({ seed, debug: true })
     const driver = { lane: 0 }
-    while (run.time < 60) {
+    while (run.time < 59.9) {
       assert.equal(update(run, weave(run, driver)), undefined)
       assert.ok(run.traffic.every((car) => car.velocity <= 8 * 1.2))
     }
@@ -187,7 +199,7 @@ test('the outer right lane speeds up after the first minute', () => {
 })
 
 test('traffic capacity increases across all lanes at each time threshold', () => {
-  for (const [start, limit] of [[4, 2], [50, 3], [70, 4], [90, 12]]) {
+  for (const [start, limit] of [[4, 4], [30, 5], [60, 8], [90, 24]]) {
     const run = emptyRoad(() => 0)
     run.time = start - 0.05
     run.trafficPlan = [run.trafficPlan[0]]
@@ -209,7 +221,7 @@ test('traffic capacity increases across all lanes at each time threshold', () =>
 test('pending lanes take turns instead of spawning together as capacity opens', () => {
   const run = emptyRoad(() => 0)
   run.time = 40
-  drive(run, 2.9, ['Space'])
+  drive(run, 1.4, ['Space'])
   assert.deepEqual(run.traffic.map((car) => car.x), [lanes[0]])
   drive(run, 0.2, ['Space'])
   assert.deepEqual(run.traffic.map((car) => car.x), [lanes[0], lanes[2]])
@@ -232,9 +244,9 @@ test('one right lane stays clear until the first minute ends or the player finis
   }
 })
 
-test('new cars leave a gap beside the other right lane that shrinks late in a run, but ignore oncoming cars', () => {
+test('new cars leave a gap beside the other right lane throughout a run, but ignore oncoming cars', () => {
   for (const [time, x, velocity, spawnZ] of [
-    [90, lanes[2], 8, 210], [190, lanes[2], 8, 200], [400, lanes[2], 8, 190], [90, lanes[1], -12, 130],
+    [90, lanes[2], 8, 210], [400, lanes[2], 8, 210], [90, lanes[1], -12, 130],
   ]) {
     const run = emptyRoad(() => 0)
     run.time = time
@@ -320,7 +332,7 @@ function weave(run, driver) {
   return { steer, brake, gas: false }
 }
 
-test('long runs get denser and harder to pass without often being stuck behind both right lanes', () => {
+test('traffic keeps building through a long run without walling off both right lanes for long', () => {
   const windows = Array.from({ length: 8 }, () => ({ ticks: 0, stuck: 0, distance: 0, carsAhead: 0 }))
   for (let seed = 1; seed <= 40; seed++) {
     const run = newRun({ seed, debug: true })
@@ -335,16 +347,15 @@ test('long runs get denser and harder to pass without often being stuck behind b
       window.carsAhead += run.traffic.filter((car) => car.z > run.z && car.z < run.z + 200).length
     }
   }
-  const late = windows.slice(3)
-  for (const { ticks, stuck, distance } of late) {
+  for (const { ticks, stuck, distance } of windows.slice(3)) {
     assert.ok(ticks > 0.9 * 40 * 30 / tickLength)
-    assert.ok(stuck / ticks < 0.18)
-    assert.ok(distance / ticks / tickLength > 31)
+    assert.ok(stuck / ticks < 0.35)
+    assert.ok(distance / ticks / tickLength > 27)
   }
-  assert.ok(late.at(-1).stuck / late.at(-1).ticks > 1.5 * late[0].stuck / late[0].ticks)
-  const [opening, second, third] = windows.map(({ ticks, carsAhead }) => carsAhead / ticks)
-  assert.ok(opening < second && second < third)
-  for (const { ticks, carsAhead } of late) assert.ok(carsAhead / ticks > third)
+  const density = windows.map(({ ticks, carsAhead }) => carsAhead / ticks)
+  for (let i = 1; i < density.length; i++) assert.ok(density[i] > density[i - 1])
+  assert.ok(density[0] > 2)
+  assert.ok(density.at(-1) > 3 * density[0])
 })
 
 test('traffic in both directions queues for a crossing pedestrian and resumes once clear', () => {
@@ -480,6 +491,7 @@ test('upshifts drop revs under acceleration and braking returns the engine to id
 test('braking cannot delay randomized traffic waves', () => {
   for (const roll of [0, 0.9]) {
     const run = newRun({ debug: true, random: () => roll })
+    run.traffic = []
     drive(run, 2, ['Space'])
     drive(run, 2 + roll * 2 - 0.05)
     assert.equal(run.traffic.length, 0)
@@ -487,10 +499,10 @@ test('braking cannot delay randomized traffic waves', () => {
     assert.equal(run.traffic.length, 1)
     assert.ok(run.z < 40)
     assert.equal(run.traffic[0].x, lanes[0])
-    drive(run, 3.9)
+    drive(run, 1.9)
     assert.equal(run.traffic.length, 1)
     drive(run, 0.1)
-    assert.deepEqual(run.traffic.map((car) => car.x), [lanes[0], lanes[2]])
+    assert.deepEqual(run.traffic.map((car) => car.x), [lanes[0], lanes[1]])
   }
 })
 
@@ -502,7 +514,7 @@ test('oncoming cars keep spawning at full frequency while the player is stopped'
   assert.equal(run.speed, 0)
   assert.equal(run.traffic.length, 1)
   const stoppedAt = run.z
-  drive(run, 3.8, ['Space'])
+  drive(run, 1.7, ['Space'])
   assert.equal(run.traffic.length, 1)
   assert.equal(drive(run, 0.2, ['Space']), undefined)
   assert.equal(run.z, stoppedAt)
@@ -510,6 +522,19 @@ test('oncoming cars keep spawning at full frequency while the player is stopped'
   const [first, second] = run.traffic
   assert.equal(first.x, second.x)
   assert.ok(second.z - first.z >= 45)
+})
+
+test('each lane spawns cars faster until four minutes in, then holds the pace', () => {
+  for (const [x, delays] of [[lanes[0], [4 / 1.75, 1.6, 1, 1]], [lanes[2], [7 / 1.15, 7 / 1.3, 7 / 1.6, 7 / 1.6]]]) {
+    for (const [i, time] of [60, 120, 240, 600].entries()) {
+      const run = emptyRoad(() => 0)
+      run.time = time
+      run.trafficPlan = run.trafficPlan.filter((lane) => lane.x === x)
+      drive(run, tickLength, ['Space'])
+      assert.equal(run.traffic.length, 1)
+      assert.ok(Math.abs(run.trafficPlan[0].next - time - delays[i]) < 0.02)
+    }
+  }
 })
 
 test('a full lane admits a pending car as soon as a gap opens', () => {
@@ -599,6 +624,7 @@ test('accelerating after the horn opens the gap again but briefly releasing the 
 test('steering off either side from the start crashes into a tree or lamp post at full health', () => {
   for (const [key, x, z] of [['KeyA', -8.35, 21], ['KeyD', 8.35, 15]]) {
     const run = newRun()
+    run.traffic = []
     assert.equal(drive(run, 4, [key], () => assert.equal(run.health, 100)), 'crash')
     assert.ok(Math.abs(run.x - x) < 0.72)
     assert.ok(run.z < z && run.z > z - 3)
@@ -614,6 +640,8 @@ test('keeping Snake alive still requires avoiding slower traffic', () => {
 
 function movingCar() {
   const run = newRun()
+  run.traffic = []
+  run.vehiclePool = []
   run.z = 350
   run.speed = 20
   return run
@@ -851,7 +879,7 @@ const scriptedTurns = {
   2273: 'ArrowLeft',
   2857: 'ArrowDown',
 }
-const scriptedHolds = [['KeyD', 600, 640], ['KeyS', 1300, 1360], ['KeyA', 1900, 1940]]
+const scriptedHolds = [['KeyD', 780, 820], ['KeyS', 1300, 1360], ['KeyA', 2800, 2890]]
 
 function gameplayState({ lag, ...state }) {
   return JSON.stringify(state)
