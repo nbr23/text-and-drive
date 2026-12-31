@@ -93,6 +93,7 @@ function punchline(crash, { kills, rearGap }) {
 }
 
 const scoresKey = 'text-and-drive.scores'
+const subtitlesKey = 'text-and-drive.subtitles'
 
 function formatDistance(meters) {
   return useMiles ? (meters / metersPerMile).toFixed(3) : String(meters)
@@ -119,6 +120,37 @@ function saveScores(scores) {
   try {
     localStorage.setItem(scoresKey, JSON.stringify(scores))
   } catch {}
+}
+
+function loadSubtitles() {
+  try {
+    return localStorage.getItem(subtitlesKey) !== 'off'
+  } catch {
+    return true
+  }
+}
+
+function saveSubtitles(shown) {
+  try {
+    localStorage.setItem(subtitlesKey, shown ? 'on' : 'off')
+  } catch {}
+}
+
+function labelButton(button, label, key) {
+  button.title = `${label} (${key})`
+  button.setAttribute('aria-label', label)
+}
+
+function showSubtitles(shown) {
+  $('#remark').hidden = !shown
+  $('#subtitles').classList.toggle('off', !shown)
+  labelButton($('#subtitles'), shown ? 'Hide subtitles' : 'Show subtitles', 'C')
+}
+
+function toggleSubtitles() {
+  const shown = $('#remark').hidden
+  showSubtitles(shown)
+  saveSubtitles(shown)
 }
 
 function showScores(scores, current) {
@@ -490,10 +522,8 @@ async function game() {
   }
   function mute() {
     const muted = audio.toggle()
-    const label = muted ? 'Unmute' : 'Mute'
     $('#sound').classList.toggle('muted', muted)
-    $('#sound').title = label + ' (M)'
-    $('#sound').setAttribute('aria-label', label)
+    labelButton($('#sound'), muted ? 'Unmute' : 'Mute', 'M')
   }
   function fullscreen() {
     if (document.fullscreenElement) document.exitFullscreen()
@@ -544,11 +574,13 @@ async function game() {
   $('#exit-replay').onclick = exitReplay
   $('#fullscreen').onclick = fullscreen
   $('#sound').onclick = mute
+  $('#subtitles').onclick = toggleSubtitles
   $('#pause').onclick = pause
   $('#play-replay').onclick = () => start()
   $('#start').onclick = () => start()
   $('#replay').onclick = () => start(mode === 'paused' ? recordRun(keys) : replayRun(session.recording))
   setupNameInput()
+  showSubtitles(loadSubtitles())
   $('main').addEventListener('click', (e) => {
     if (session.replaying && e.detail) e.target.closest('nav button, #replay-controls button')?.blur()
   })
@@ -561,6 +593,7 @@ async function game() {
     if (mode === 'running' && session.replaying && e.code === 'Space') return pause()
     if (e.code === 'Escape' || e.code === 'KeyP') return pause()
     if (e.code === 'KeyM') return mute()
+    if (e.code === 'KeyC') return toggleSubtitles()
     if (e.code === 'KeyF') return fullscreen()
     if (e.code === 'Enter' || (mode !== 'running' && e.code === 'Space')) return start()
     if (mode !== 'running' || session.replaying) return
