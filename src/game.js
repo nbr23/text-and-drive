@@ -29,6 +29,12 @@ import recklessWalkingFemale from '../assets/remarks/female/reckless-walking.wav
 import potholeFemale from '../assets/remarks/female/pothole.wav'
 import leaveADentFemale from '../assets/remarks/female/leave-a-dent.wav'
 import notPayingFemale from '../assets/remarks/female/not-paying.wav'
+import rearEnded from '../assets/remarks/punchlines/rear-ended.wav'
+import stupidGame from '../assets/remarks/punchlines/stupid-game.wav'
+import payingAttention from '../assets/remarks/punchlines/paying-attention.wav'
+import oneJaywalker from '../assets/remarks/punchlines/one-jaywalker.wav'
+import jaywalkers from '../assets/remarks/punchlines/jaywalkers.wav'
+import remembered from '../assets/remarks/punchlines/remembered.wav'
 import { advance, directions, isHandBusy, rankScores, roadsideRumble } from './simulation.js'
 import { recordRun, replayRun } from './replay.js'
 import {
@@ -83,13 +89,21 @@ async function load(url, image = new Image()) {
   return image
 }
 
+const punchlines = {
+  rearEnded: ['You got rear-ended. That bastard was probably texting...', rearEnded],
+  stupidGame: ['Whatever, it\'s just a stupid game.', stupidGame],
+  payingAttention: ['Were you even paying attention?', payingAttention],
+  oneJaywalker: ['Before you got to sue that one reckless jaywalker.', oneJaywalker],
+  jaywalkers: ['Before you got to sue those reckless jaywalkers.', jaywalkers],
+  remembered: ['You will totally be remembered for your fantastic Snake score.', remembered],
+}
+
 function punchline(crash, { kills, rearGap }) {
-  if (rearGap <= 0) return 'You got rear-ended. That bastard was probably texting...'
-  if (!crash) return kills ? 'Whatever, it\'s just a stupid game.' : 'Were you even paying attention?'
-  if (kills === 1) return 'Before you got to sue that one reckless jaywalker.'
-  return kills
-    ? `Before you got to sue those ${kills} reckless jaywalkers.`
-    : 'You will totally be remembered for your fantastic Snake score.'
+  if (rearGap <= 0) return punchlines.rearEnded
+  if (!crash) return kills ? punchlines.stupidGame : punchlines.payingAttention
+  if (kills <= 1) return kills ? punchlines.oneJaywalker : punchlines.remembered
+  const [line, clip] = punchlines.jaywalkers
+  return [line.replace('those', `those ${kills}`), clip]
 }
 
 const scoresKey = 'text-and-drive.scores'
@@ -305,7 +319,8 @@ async function game() {
   const dash = dashboard($('#dash'), dashImage, wheelHand, roadUnits)
   const glass = windshield($('#glass'))
   const handset = phone($('#phone'), phoneImage)
-  const audio = audioSystem([...remarks, carRemark].flatMap(([, ...clips]) => clips), horn)
+  const voiceClips = [...remarks, carRemark, ...Object.values(punchlines)].flatMap(([, ...clips]) => clips)
+  const audio = audioSystem(voiceClips, horn)
   const keys = new Set()
   const debug = new URLSearchParams(location.search).has('debug') && !location.hash.startsWith('#replay')
   $('#speed-unit').textContent = roadUnits.speedUnit.toUpperCase()
@@ -426,13 +441,17 @@ async function game() {
     setTimeout(() => {
       enter('over')
       $('h2').textContent = crash ? 'YOU DIED!!!!' : 'GAME OVER!'
-      $('#outcome p').textContent = debug && run.rearGap > 0
-        ? `Drove ${formatDistance(meters)} ${distanceUnit}.`
-        : punchline(crash, run)
+      if (debug && run.rearGap > 0) $('#outcome p').textContent = `Drove ${formatDistance(meters)} ${distanceUnit}.`
+      else narrate(punchline(crash, run))
       if (debug) return
       const { recording } = session
       showResults(recording, scores, score, () => mode === 'over' && session.recording === recording)
     }, endingDelay[reason])
+  }
+  function narrate([line, clip]) {
+    $('#outcome p').textContent = line
+    audio.stopSpeaking()
+    audio.speak(voiceClips.indexOf(clip))
   }
   function runWipers() {
     glass.wipe(run.time)
