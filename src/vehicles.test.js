@@ -48,6 +48,14 @@ test('headlight and taillight glows stay at opposite ends of every body', () => 
   }
 })
 
+test('closed cars and pickups carry a brake light above the taillights', () => {
+  for (const body of bodies) {
+    const { highBrakeLight, taillight } = body.userData
+    if (['sedan', 'pickup', 'crewCab'].includes(body.name)) assert.ok(highBrakeLight.y > taillight[1] + 0.2, body.name)
+    else assert.equal(highBrakeLight, undefined, body.name)
+  }
+})
+
 test('regular spaces get mostly sedans, occasional pickups and rare convertibles', () => {
   const counts = new Map()
   for (let i = 0; i < 1000; i++) {

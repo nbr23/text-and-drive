@@ -8,10 +8,12 @@ const trim = 0x211e26
 const chrome = 0xc8c3b9
 const amber = 0xff941c
 const red = 0xf52216
+const unlitRed = 0x5a1a1c
 const sides = [-1, 1]
 const cylinder = new T.CylinderGeometry(0.5, 0.5, 1, 12)
 const tire = new T.CylinderGeometry(0.5, 0.5, 1, 16).rotateZ(Math.PI / 2)
 const disc = new T.CircleGeometry(0.5, 16)
+const pane = new T.PlaneGeometry()
 const arch = new T.RingGeometry(0.49, 0.59, 12, 1, 0, Math.PI)
 const rollBar = new T.TorusGeometry(0.41, 0.075, 5, 12, Math.PI)
 
@@ -122,6 +124,11 @@ function headlights(group, x, y, z, width, height) {
   }
 }
 
+function highBrakeLight(group, y, z, width, height, depth) {
+  box(group, 0, y, z, width, height, depth, unlitRed)
+  group.userData.highBrakeLight = { y, z: z - depth / 2, width, height }
+}
+
 function grille(group, y, z, width, height, bars, border = chrome) {
   box(group, 0, y, z, width, height, 0.08, border)
   box(group, 0, y, z + 0.04, width - 0.07, height - 0.07, 0.04, 0x17151b)
@@ -161,7 +168,7 @@ function passengerCar(group, paint, style) {
       box(group, side * 0.79, (belt + roof) / 2, -0.13, 0.045, 0.45, 0.105, trim).rotation.z = side * 0.28
       box(group, side * 0.922, 0.63, -0.13, 0.01, 0.41, 0.016, trim)
     }
-    box(group, 0, belt + 0.032, rear + 0.022, 0.36, 0.065, 0.07, 0xbb211a)
+    if (classic) highBrakeLight(group, belt + 0.032, rear + 0.022, 0.36, 0.065, 0.07)
   }
 
   for (const side of sides) {
@@ -179,6 +186,7 @@ function passengerCar(group, paint, style) {
   if (style === 'sportSedan') {
     for (const side of sides) box(group, side * 0.58, 1, -1.93, 0.08, 0.15, 0.12, trim)
     box(group, 0, 1.08, -1.95, 1.68, 0.06, 0.24, paint)
+    highBrakeLight(group, 1.08, -2.07, 0.5, 0.06, 0.02)
   }
   carBumpers(group, paint, classic)
 }
@@ -234,7 +242,7 @@ function pickup(group, paint, { width, length }, crew) {
   const center = back - bed / 2
   box(group, 0, 0.965, center, width - 0.23, 0.02, bed - 0.14, 0x2d282f)
   box(group, 0, 1.13, -end + 0.08, width - 0.22, 0.41, 0.12, paint)
-  box(group, 0, 1.91, back, 0.46, 0.08, 0.085, red)
+  highBrakeLight(group, 1.91, back, 0.46, 0.08, 0.085)
   box(group, 0, 1.34, -end + 0.06, width - 0.12, 0.06, 0.14, trim)
   box(group, 0, 1.12, -end, 0.37, 0.1, 0.06, trim)
   box(group, 0, 0.84, -end, width - 0.42, crew ? 0.09 : 0.18, 0.05, accent)
@@ -555,13 +563,21 @@ export function vehicleFleet() {
   const taillight = lamps(glow, 0xff1905)
   const brakeHalo = lamps(glow, 0xff1408, { blending: T.NormalBlending, fog: false })
   const brakeCore = lamps(glow, 0xffa078, { fog: false })
+  const brakeBar = new T.MeshBasicMaterial({ color: 0xff8468, fog: false })
+  function addLight(group, light, x, y, z, width, height) {
+    light.position.set(x, y, z)
+    light.scale.set(width, height, 1)
+    group.add(light)
+  }
   function addLights(group, material, [x, y, z], width, height) {
-    for (const side of sides) {
-      const light = new T.Sprite(material)
-      light.position.set(side * x, y, z)
-      light.scale.set(width, height, 1)
-      group.add(light)
-    }
+    for (const side of sides) addLight(group, new T.Sprite(material), side * x, y, z, width, height)
+  }
+  function addHighBrakeLight(group, { y, z, width, height }) {
+    const bar = new T.Mesh(pane, brakeBar)
+    bar.rotation.y = Math.PI
+    addLight(group, bar, 0, y, z - 0.01, width, height)
+    addLight(group, new T.Sprite(brakeHalo), 0, y, z - 0.03, width * 2.6, 0.75)
+    addLight(group, new T.Sprite(brakeCore), 0, y, z - 0.05, width * 1.8, 0.42)
   }
   function create(model, rand) {
     const choices = bodies[model]
@@ -586,6 +602,7 @@ export function vehicleFleet() {
       brakeLights.visible = false
       addLights(brakeLights, brakeHalo, [brakeX, brakeY, brakeZ - 0.1], 2.5, 1.8)
       addLights(brakeLights, brakeCore, [brakeX, brakeY, brakeZ - 0.12], 1.4, 1)
+      if (body.userData.highBrakeLight) addHighBrakeLight(brakeLights, body.userData.highBrakeLight)
       body.add(brakeLights)
       return body
     },
