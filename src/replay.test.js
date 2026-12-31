@@ -111,7 +111,7 @@ test('short replay links and files include the arcade name in the same header', 
   const live = recordRun(new Set(['KeyD']), { seed: 3 })
   finish(live, tickLength)
   live.recording.pseudo = 'AX7'
-  const hash = '#replay=AwAAAAMAAAEiAAEDQVg3Ag'
+  const hash = '#replay=BAAAAAMAAAEiAAEDQVg3Ag'
   assert.deepEqual(await decodeReplayLink(hash), live.recording)
   assert.equal(await replayLink(base, live.recording), base + hash)
   assert.equal(Buffer.from(encodeReplay(live.recording)).toString('base64url'), hash.slice(8))
@@ -245,6 +245,20 @@ test('a replay shared before wipers and horn existed plays back to the same resu
   assert.equal(recording.pseudo, 'OLD')
   const { result } = finish(replayRun(recording), tickLength)
   assert.deepEqual(result, { ending: 'snake', ticks: 903, score: 0, distance: 74.10983632540068, kills: 2 })
+})
+
+test('a version 3 replay that crashes in late traffic keeps the lane spacing it was recorded with', async () => {
+  const recording = await decodeReplayLink('#replay=~Y2ZgYNBnYFCXZghhCjPm4GRj52BiBEEGRhCbgREEmRg5YYJs7DAhhDqYCBtMBFkN5w2Wk0xbWLtZlrC6GQkyMjMKM91hmsz6mbmF9QojWECIaTtjJwuUKXCb-S1EWJBxPtNkJmOIcEIpRIypg3kpTNcRRn6o4H3mQv1ZTAA')
+  assert.equal(recording.rulesVersion, 3)
+  assert.deepEqual(decodeReplay(encodeReplay(recording)), recording)
+  const { run, step } = replayRun(recording)
+  let ending
+  while (!ending) ending = step()
+  assert.equal(ending, 'crash')
+  assert.deepEqual([run.ticks, run.snake.score, run.kills], [10011, 1, 9])
+  assert.ok(Math.abs(run.z - 2478.5702981253094) < 1e-6)
+  const current = replayRun({ ...recording, rulesVersion })
+  assert.throws(() => { while (!current.step()); }, /wrong tick/)
 })
 
 test('a replay reproduces flooring it, including while steering, honking and braking', async () => {

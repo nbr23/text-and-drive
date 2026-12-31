@@ -23,6 +23,7 @@ const gearRatios = [470, 278, 200, 125]
 export const lanes = [-5.55, -1.85, 1.85, 5.55]
 const maxTrafficAhead = 12
 const trafficGap = 45
+const passingGap = 60
 const trafficAcceleration = 4
 const trafficBraking = 6
 const stoppedSpeed = 0.1
@@ -157,7 +158,7 @@ export function stepSnake(snake, random) {
   return true
 }
 
-export function newRun({ debug = false, seed = freshSeed(), random } = {}) {
+export function newRun({ debug = false, seed = freshSeed(), random, sideGap = passingGap } = {}) {
   const streams = random ? { traffic: random, pedestrians: random, food: random } : randomStreams(seed)
   const followingDistance = followerSpeed * (6 + streams.traffic() * 2)
   const run = {
@@ -181,6 +182,7 @@ export function newRun({ debug = false, seed = freshSeed(), random } = {}) {
     kills: 0,
     snake: debug ? null : newSnake(),
     traffic: [],
+    sideGap,
     lastTrafficSpawn: -Infinity,
     vehiclePool: [],
     pedestrians: [],
@@ -265,7 +267,11 @@ function spawnTraffic(run, dt) {
     if (ahead.length >= stage.limit) return
     if (run.time < 60 && lane.velocity > 0 && ahead.some((car) => car.velocity > 0)) continue
     let z = run.z + 130 + run.random.traffic() * 30
-    const obstacles = run.traffic.filter((car) => car.x === lane.x).map((car) => ({ z: car.z, gap: trafficGap }))
+    const obstacles = []
+    for (const car of run.traffic) {
+      if (car.x === lane.x) obstacles.push({ z: car.z, gap: trafficGap })
+      else if (car.velocity > 0 && lane.velocity > 0) obstacles.push({ z: car.z, gap: run.sideGap })
+    }
     for (const person of run.pedestrians) {
       if (!person.hit) obstacles.push({ z: person.z, gap: spawnClearance })
     }

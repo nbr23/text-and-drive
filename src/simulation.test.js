@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   newSnake, newRun, advance, drivingInput, update, turn, stepSnake, directions, lanes, blockLength, crosswalk,
   guardrailX, forwardRange, mirrorRange, randomSource, rankScores, tickLength, vehicleSizes,
-  flooredTopSpeed, handActions, startAction, turnSnake,
+  flooredTopSpeed, handActions, startAction, turnSnake, playerHalfLength,
 } from './simulation.js'
 
 function emptyRoad(random) {
@@ -199,6 +199,73 @@ test('one right lane stays clear until the first minute ends or the player finis
     assert.equal(run.traffic.length, 2)
     assert.equal(run.traffic[1].x, lanes[3])
   }
+})
+
+test('new cars leave a gap beside traffic in the other right lane, but not beside oncoming cars', () => {
+  for (const [x, velocity, spawnZ] of [[lanes[2], 8, 200], [lanes[1], -12, 130]]) {
+    const run = emptyRoad(() => 0)
+    run.time = 90
+    run.trafficPlan = run.trafficPlan.filter((lane) => lane.x === lanes[3])
+    run.traffic.push({ x, z: 140, velocity, model: 'sedan' })
+    drive(run, tickLength, ['Space'])
+    assert.equal(run.traffic.length, 2)
+    assert.ok(Math.abs(run.traffic[1].z - spawnZ) < 0.5)
+  }
+})
+
+function carAhead(run, x) {
+  let ahead = { gap: Infinity, speed: Infinity }
+  for (const car of run.traffic) {
+    const reach = vehicleSizes[car.model].length / 2 + playerHalfLength
+    const gap = car.z - run.z - reach
+    if (car.x === x && gap > -2 * reach && gap < ahead.gap) ahead = { gap, speed: car.speed }
+  }
+  return ahead
+}
+
+function weave(run, driver) {
+  const lanesAhead = [carAhead(run, lanes[2]), carAhead(run, lanes[3])]
+  const closing = lanesAhead.map(({ speed }) => Math.max(0, run.speed - speed))
+  const current = lanesAhead[driver.lane]
+  const other = 1 - driver.lane
+  const settled = Math.abs(run.x - lanes[2 + driver.lane]) < 0.4
+  const otherIsClear = lanesAhead[other].gap > Math.max(current.gap + 4, closing[other] * 0.6 + 3)
+  if (settled && current.gap < 60 && current.gap > closing[driver.lane] * 0.45 && otherIsClear) driver.lane = other
+
+  const offset = lanes[2 + driver.lane] - run.x
+  const coasting = Math.abs(offset) < 0.9 && run.steer * offset > 0.25 * Math.abs(offset)
+  const steer = Math.abs(offset) < 0.1 || coasting ? 0 : Math.sign(offset)
+  const brake = lanesAhead.some(({ gap }, lane) => {
+    const inTheWay = lane === driver.lane || Math.abs(offset) >= 1.8
+    return inTheWay && gap > -1 && gap < closing[lane] ** 2 / 22 + closing[lane] * 0.1 + 4 && closing[lane] > 0
+  })
+  return { steer, brake, gas: false }
+}
+
+test('long runs are rarely stuck behind both right lanes while traffic keeps getting denser', () => {
+  const windows = Array.from({ length: 8 }, () => ({ ticks: 0, stuck: 0, distance: 0, carsAhead: 0 }))
+  for (let seed = 1; seed <= 40; seed++) {
+    const run = newRun({ seed, debug: true })
+    const driver = { lane: 0 }
+    while (run.time < 239.9) {
+      const window = windows[Math.floor(run.time / 30)]
+      const start = run.z
+      if (update(run, weave(run, driver))) break
+      window.ticks++
+      window.distance += run.z - start
+      if (carAhead(run, lanes[2]).gap < 60 && carAhead(run, lanes[3]).gap < 60) window.stuck++
+      window.carsAhead += run.traffic.filter((car) => car.z > run.z && car.z < run.z + 200).length
+    }
+  }
+  const late = windows.slice(3)
+  for (const { ticks, stuck, distance } of late) {
+    assert.ok(ticks > 0.9 * 40 * 30 / tickLength)
+    assert.ok(stuck / ticks < 0.12)
+    assert.ok(distance / ticks / tickLength > 33)
+  }
+  const [opening, second, third] = windows.map(({ ticks, carsAhead }) => carsAhead / ticks)
+  assert.ok(opening < second && second < third)
+  for (const { ticks, carsAhead } of late) assert.ok(carsAhead / ticks > third)
 })
 
 test('traffic in both directions queues for a crossing pedestrian and resumes once clear', () => {
