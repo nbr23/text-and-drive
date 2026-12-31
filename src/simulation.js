@@ -25,6 +25,7 @@ const maxTrafficAhead = 12
 const trafficGap = 45
 const trafficAcceleration = 4
 const trafficBraking = 6
+const stoppedSpeed = 0.1
 const pedestrianClearance = 0.55
 const crosswalkHalfWidth = 7.7
 const crossingOffset = 0.7
@@ -242,7 +243,9 @@ function advanceTraffic(run, car, size, dt) {
   }
   distance = Math.max(0, distance)
   const speedLimit = Math.sqrt(2 * trafficBraking * distance)
-  car.speed = Math.min(cruise, (car.speed ?? cruise) + trafficAcceleration * dt, speedLimit)
+  const previousSpeed = car.speed ?? cruise
+  car.speed = Math.min(cruise, previousSpeed + trafficAcceleration * dt, speedLimit)
+  car.braking = car.speed < previousSpeed || car.speed < stoppedSpeed
   const playerGap = run.z - car.z - playerHalfLength - size.length / 2
   if (direction > 0 && playerGap >= 0) distance = Math.min(distance, Math.max(0, playerGap - 2))
   car.z += direction * Math.min(car.speed * dt, distance)

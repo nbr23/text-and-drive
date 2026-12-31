@@ -120,6 +120,7 @@ export function world(canvas, walls, billboards, wardrobe, mirror) {
           mesh.userData.car = car
         }
         mesh.position.set(car.x, 0, -blend(car, run.lag)('z'))
+        mesh.getObjectByName('brakeLights').visible = Boolean(car.braking)
       })
       assignModels(people, run.pedestrians)
       for (const { group, pose, shadow: silhouette, actor } of people) {

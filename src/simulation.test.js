@@ -223,6 +223,29 @@ test('traffic in both directions queues for a crossing pedestrian and resumes on
   }
 })
 
+test('traffic brakes while slowing and stopped, but not while cruising or pulling away', () => {
+  for (const [x, direction] of [[lanes[2], 1], [lanes[1], -1]]) {
+    const run = emptyRoad()
+    const person = { x: x - direction * 3.5, z: 60, velocity: direction * 1.25, hit: 0 }
+    const car = { model: 'sedan', x, z: person.z - direction * 15, velocity: direction * 10 }
+    run.pedestrians.push(person)
+    run.traffic.push(car)
+    drive(run, 0.1, ['Space'])
+    assert.equal(car.speed, 10)
+    assert.equal(car.braking, false)
+    while (car.speed === 10) drive(run, tickLength, ['Space'])
+    assert.equal(car.braking, true)
+    while (car.speed > 0.1) {
+      drive(run, tickLength, ['Space'])
+      assert.equal(car.braking, true)
+    }
+    drive(run, 0.2, ['Space'])
+    assert.equal(car.braking, true)
+    while (car.speed < 1) drive(run, tickLength, ['Space'])
+    assert.equal(car.braking, false)
+  }
+})
+
 test('a pedestrian waits for the rear of a truck already in the crossing', () => {
   const run = emptyRoad()
   const truck = { model: 'semi', x: lanes[3], z: 60, velocity: 8 }

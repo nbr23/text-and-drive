@@ -524,13 +524,14 @@ function headlightTexture() {
   return new T.CanvasTexture(ctx.canvas)
 }
 
-function lamps(glow, oncoming) {
+function lamps(glow, color, options) {
   return new T.SpriteMaterial({
     map: glow,
-    color: oncoming ? 0xffce78 : 0xff1905,
+    color,
     transparent: true,
     blending: T.AdditiveBlending,
     depthWrite: false,
+    ...options,
   })
 }
 
@@ -562,8 +563,18 @@ export function vehicleFleet() {
   }
   const driverModel = driver()
   const glow = headlightTexture()
-  const headlight = lamps(glow, true)
-  const taillight = lamps(glow, false)
+  const headlight = lamps(glow, 0xffce78)
+  const taillight = lamps(glow, 0xff1905)
+  const brakeHalo = lamps(glow, 0xff1408, { blending: T.NormalBlending, fog: false })
+  const brakeCore = lamps(glow, 0xff5038, { fog: false })
+  function addLights(group, material, [x, y, z], width, height) {
+    for (const side of sides) {
+      const light = new T.Sprite(material)
+      light.position.set(side * x, y, z)
+      light.scale.set(width, height, 1)
+      group.add(light)
+    }
+  }
   function create(model, rand) {
     const choices = bodies[model]
     return choices[Math.floor(rand() * choices.length)].clone()
@@ -580,12 +591,14 @@ export function vehicleFleet() {
       body.add(shadow)
       if (model === 'convertible') body.add(driverModel.clone())
       const [x, y, z] = front ? body.userData.headlight : body.userData.taillight
-      for (const side of sides) {
-        const light = new T.Sprite(front ? headlight : taillight)
-        light.position.set(side * x, y, z + (front ? 0.1 : -0.08))
-        light.scale.set(1.08, 0.79, 1)
-        body.add(light)
-      }
+      addLights(body, front ? headlight : taillight, [x, y, z + (front ? 0.1 : -0.08)], 1.08, 0.79)
+      const [brakeX, brakeY, brakeZ] = body.userData.taillight
+      const brakeLights = new T.Group()
+      brakeLights.name = 'brakeLights'
+      brakeLights.visible = false
+      addLights(brakeLights, brakeHalo, [brakeX, brakeY, brakeZ - 0.1], 2.1, 1.5)
+      addLights(brakeLights, brakeCore, [brakeX, brakeY, brakeZ - 0.12], 0.8, 0.6)
+      body.add(brakeLights)
       return body
     },
   }
