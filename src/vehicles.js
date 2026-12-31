@@ -560,7 +560,7 @@ export function vehicleFleet() {
   const driverModel = driver()
   const glow = glowTexture()
   const headlight = lamps(glow, 0xffce78)
-  const taillight = lamps(glow, 0xff1905)
+  const taillight = lamps(glow, 0xff1905, { blending: T.NormalBlending, fog: false })
   const brakeHalo = lamps(glow, 0xff1408, { blending: T.NormalBlending, fog: false })
   const brakeCore = lamps(glow, 0xffa078, { fog: false })
   const brakeBar = new T.MeshBasicMaterial({ color: 0xff8468, fog: false })
