@@ -247,7 +247,7 @@ test('a replay shared before wipers and horn existed plays back to the same resu
   assert.deepEqual(result, { ending: 'snake', ticks: 903, score: 0, distance: 74.10983632540068, kills: 2 })
 })
 
-test('a version 3 replay that crashes in late traffic keeps the lane spacing it was recorded with', async () => {
+test('a version 3 replay that crashes in late traffic keeps the traffic and Snake speed it was recorded with', async () => {
   const recording = await decodeReplayLink('#replay=~Y2ZgYNBnYFCXZghhCjPm4GRj52BiBEEGRhCbgREEmRg5YYJs7DAhhDqYCBtMBFkN5w2Wk0xbWLtZlrC6GQkyMjMKM91hmsz6mbmF9QojWECIaTtjJwuUKXCb-S1EWJBxPtNkJmOIcEIpRIypg3kpTNcRRn6o4H3mQv1ZTAA')
   assert.equal(recording.rulesVersion, 3)
   assert.deepEqual(decodeReplay(encodeReplay(recording)), recording)

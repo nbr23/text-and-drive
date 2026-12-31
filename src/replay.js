@@ -2,7 +2,7 @@ import { directions, drivingInput, newRun, startAction, turnSnake, update } from
 
 export const rulesVersion = 4
 const supportedRules = {
-  3: { steadyTraffic: true },
+  3: { steadyTraffic: true, steepSnake: true },
   [rulesVersion]: {},
 }
 

@@ -20,6 +20,7 @@ export const flooredTopSpeed = 60
 const flooredThrust = 9.5
 const coastingDrag = 4
 const gearRatios = [470, 278, 200, 125]
+const snakePace = { slowest: 0.36, fastest: 0.18, ramp: 20, secondsPerPoint: 15 }
 export const lanes = [-5.55, -1.85, 1.85, 5.55]
 const maxTrafficAhead = 12
 const trafficGap = 45
@@ -164,7 +165,7 @@ export function stepSnake(snake, random) {
   return true
 }
 
-export function newRun({ debug = false, seed = freshSeed(), random, steadyTraffic = false } = {}) {
+export function newRun({ debug = false, seed = freshSeed(), random, steadyTraffic = false, steepSnake = false } = {}) {
   const streams = random ? { traffic: random, pedestrians: random, food: random } : randomStreams(seed)
   const followingDistance = followerSpeed * (6 + streams.traffic() * 2)
   const run = {
@@ -189,6 +190,7 @@ export function newRun({ debug = false, seed = freshSeed(), random, steadyTraffi
     snake: debug ? null : newSnake(),
     traffic: [],
     steadyTraffic,
+    steepSnake,
     lastTrafficSpawn: -Infinity,
     vehiclePool: [],
     pedestrians: [],
@@ -500,6 +502,13 @@ function updateBrakeDive(run, dt) {
   run.brakeDive += run.brakeDiveVelocity * dt
 }
 
+export function snakeInterval({ snake, time, steepSnake }) {
+  if (steepSnake) return Math.max(0.18, 0.36 - snake.score * 0.012 - time * 0.0008)
+  const { slowest, fastest, ramp, secondsPerPoint } = snakePace
+  const progress = snake.score + time / secondsPerPoint
+  return fastest + (slowest - fastest) * Math.exp(-progress / ramp)
+}
+
 export function advance(run, elapsed, step) {
   run.lag += elapsed
   while (run.lag >= tickLength) {
@@ -568,7 +577,7 @@ export function update(run, { steer, brake, gas }, events = {}) {
   }
   if (!run.snake) return
   run.snake.timer += dt
-  const interval = Math.max(0.18, 0.36 - run.snake.score * 0.012 - run.time * 0.0008)
+  const interval = snakeInterval(run)
   if (run.snake.timer >= interval) {
     run.snake.timer -= interval
     const score = run.snake.score

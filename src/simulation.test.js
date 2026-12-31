@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   newSnake, newRun, advance, drivingInput, update, turn, stepSnake, directions, lanes, blockLength, crosswalk,
   guardrailX, forwardRange, mirrorRange, randomSource, rankScores, tickLength, vehicleSizes,
-  flooredTopSpeed, handActions, startAction, turnSnake, playerHalfLength,
+  flooredTopSpeed, handActions, startAction, turnSnake, playerHalfLength, snakeInterval,
 } from './simulation.js'
 
 function emptyRoad(random) {
@@ -769,15 +769,40 @@ test('Snake rejects reversals and queues perpendicular turns', () => {
   assert.equal(stepSnake(snake), false)
 })
 
+test('Snake keeps speeding up gently long after the first apples without passing its top speed', () => {
+  const interval = (score, time, options) => snakeInterval({ ...newRun(options), snake: { score }, time })
+  const curve = [[0, 0], [5, 24], [10, 44], [20, 79], [30, 110], [40, 138], [60, 191]].map((at) => interval(...at))
+  assert.equal(curve[0], 0.36)
+  for (let i = 1; i < curve.length; i++) assert.ok(curve[i] < curve[i - 1] - 0.005)
+  assert.ok(curve[2] > 0.26)
+  assert.ok(curve[4] > 0.2)
+  assert.ok(interval(0, 60) < interval(0, 0))
+  assert.ok(interval(300, 1000) >= 0.18)
+  const steep = [[5, 20], [15, 50], [40, 138]].map(([score, time]) => interval(score, time, { steepSnake: true }))
+  assert.deepEqual(steep, [0.36 - 5 * 0.012 - 20 * 0.0008, 0.18, 0.18])
+})
+
+test('Snake moves once per interval', () => {
+  const run = emptyRoad()
+  run.trafficPlan = []
+  run.snake = { ...newSnake(), timer: 0, score: 10, food: [0, 0] }
+  const [start] = run.snake.body[0]
+  const interval = snakeInterval(run)
+  drive(run, interval - 0.02)
+  assert.equal(run.snake.body[0][0], start)
+  drive(run, 0.03)
+  assert.equal(run.snake.body[0][0], start + 1)
+})
+
 const scriptedSeed = 309
 const scriptedTurns = {
-  434: 'ArrowDown',
-  600: 'ArrowLeft',
-  1133: 'ArrowDown',
-  1291: 'ArrowRight',
-  1837: 'ArrowUp',
-  2210: 'ArrowLeft',
-  2763: 'ArrowDown',
+  447: 'ArrowDown',
+  614: 'ArrowLeft',
+  1155: 'ArrowDown',
+  1317: 'ArrowRight',
+  1881: 'ArrowUp',
+  2273: 'ArrowLeft',
+  2857: 'ArrowDown',
 }
 const scriptedHolds = [['KeyD', 600, 640], ['KeyS', 1300, 1360], ['KeyA', 1900, 1940]]
 
